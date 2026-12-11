@@ -1,0 +1,15 @@
+{
+  "log_folder": "D:/YourLocation/YourLog",
+  "export_csv_path": "runtimebylog.csv",
+  "mysql": {
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "root",
+    "password": "password",
+    "database": "sample_db"
+  },
+  "final_end_minutes": 10,
+  "output_table": "runtimebylog",
+  "board_table": "boardresult",
+  "db_batch_size": 1000
+}
