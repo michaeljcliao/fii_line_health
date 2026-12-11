@@ -1,0 +1,25 @@
+{
+  "machine_id": "demo_machine",
+  "machine_name": "Demo Machine",
+  "mysql": {
+    "host": "127.0.0.1",
+    "port": 3306,
+    "user": "root",
+    "password": "password",
+    "database": "sample_db"
+  },
+  "runtime_table": "adjustedruntimeandyield",
+  "error_table": "errorcode",
+  "upload_dir": "uploads",
+  "export_dir": "exports",
+  "debug_state": false,
+  "adjusted_sync_interval": 20,
+  "runtime_log_interval": 300,
+  "num_cycle_live_sample": 50,
+  "cycle_live_event_limit": 2000,
+  "cycle_hist_event_limit": 200000,
+  "cycle_cache_limit": 200,
+  "start_sync_workers": true,
+  "http_host": "0.0.0.0",
+  "http_port": 7001
+}

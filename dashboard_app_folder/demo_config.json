@@ -1,0 +1,38 @@
+{
+  "machines": {
+    "demo_machine": {
+      "machine_name": "Demo Machine",
+      "base_url": "http://127.0.0.1:7001",
+      "file_base_url": "http://127.0.0.1:7001",
+      "supports_refresh": false
+    }
+  },
+  "file_only_stations": {
+    "demo_file_only": {
+      "machine_name": "Demo File Only",
+      "base_url": "http://127.0.0.1:7002",
+      "file_base_url": "http://127.0.0.1:7002",
+      "supports_refresh": false
+    }
+  },
+  "bottleneck_machine_id": "demo_machine",
+  "yield_machine_ids": [
+    "demo_machine_1",
+    "demo_machine_2"
+  ],
+  "line_state_ids": [
+    "demo_machine_1",
+    "demo_machine_2"
+  ],
+  "cycle_time_ids": [
+    "demo_machine_1",
+    "demo_machine_2"
+  ],
+  "ideal_boards_per_run_hour": 48,
+  "shift_boundaries": [
+    "00:00",
+    "08:00",
+    "16:00"
+  ],
+  "shift_deduction_seconds": 1800
+}

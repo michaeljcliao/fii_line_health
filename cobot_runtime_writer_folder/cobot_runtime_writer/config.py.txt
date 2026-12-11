@@ -1,0 +1,15 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+LOG_FOLDER = Path(r"D:\YourLocation\YourLog")
+EXPORT_CSV_PATH = LOG_FOLDER / "runtimebylog.csv"
+FINAL_END_MINUTES = 10
+OUTPUT_TABLE = "runtimebylog"
+BOARD_TABLE = "boardresult"
+DB_BATCH_SIZE = 1000
+MYSQL_HOST = "127.0.0.1"
+MYSQL_PORT = 3306
+MYSQL_USER = "root"
+MYSQL_DB = "sample_db"
+COBOT_MYSQL_PASSWORD = "password"
