@@ -1,0 +1,1 @@
+"""Cobot hourly log ingestion."""
