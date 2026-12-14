@@ -47,18 +47,19 @@ def _cycle_stats(
             if monotonic() - cached[0] < max_age:
                 return cached[1]
 
-    # Fetch events from boardresult.
+    # Fetch HS vision events from boardresult.
     # Live mode retrieves the latest events first.
     sql = text(f"""
         SELECT
             timestamp,
-            serial_number,
+            board_enter_timestamp,
+            vision_cycle_no,
             action_name,
             id
         FROM boardresult
         WHERE action_name IN (
-            'sn_capture',
-            'product_discharge'
+            'vision_start',
+            'vision_end'
         )
         AND timestamp >= :start_dt
         AND timestamp <= :end_dt
@@ -99,46 +100,39 @@ def _cycle_stats(
     if truncated:
         events = events[:CYCLE_HIST_EVENT_LIMIT]
 
-    # Pair capture and discharge events.
+    # HS can lack serial numbers. Pair using board entry and vision slot.
     pending = None
     completed = []
     invalid = 0
-
-    for row in events:
+    for index, row in enumerate(events):
         ts = row["timestamp"]
-        action = row["action_name"]
-        sn = str(row["serial_number"] or "").strip()
+        vision_key = (row["board_enter_timestamp"], row["vision_cycle_no"])
+        if vision_key[0] is None or vision_key[1] not in (1, 2):
+            invalid += 1
+            pending = None
+            continue
 
-        if action == "sn_capture":
-
+        if row["action_name"] == "vision_start":
             if pending is not None:
                 invalid += 1
+            pending = (ts, vision_key, index)
+            continue
 
-            pending = (ts, sn)
-
-        elif action == "product_discharge":
-        
-            if pending is None:
-                invalid += 1
-                continue
-
-            start, captured_sn = pending
+        if pending is None or pending[1] != vision_key:
+            invalid += 1
             pending = None
+            continue
 
-            seconds = (ts - start).total_seconds()
-            
-            if (
-                seconds <= 0
-                or not captured_sn
-                or (sn and sn != captured_sn)
-            ):
-                invalid += 1
-                continue
+        start, _, start_index = pending
+        pending = None
+        seconds = (ts - start).total_seconds()
+        if seconds <= 0:
+            invalid += 1
+            continue
+        if weekdays_only and (start.weekday() >= 5 or ts.weekday() >= 5):
+            continue
 
-            if weekdays_only and ts.weekday() >= 5:
-                continue
-
-            completed.append((start, ts, seconds))
+        completed.append((start, ts, seconds, vision_key, start_index, index))
 
     # Keep the latest 50 completed cycles.
     if live:
@@ -154,6 +148,13 @@ def _cycle_stats(
         completed,
         completed[1:]
     ):
+        # Skip any gap that would span an intervening incomplete vision cycle.
+        if newer[4] != older[5] + 1:
+            continue
+        # A weekday-only range must not create a gap across the weekend.
+        if weekdays_only and (newer[0].date() - older[1].date()).days > 1:
+            continue
+
         gap_seconds = (
             newer[0] - older[1] # capture time of newer - discharge time of older
         ).total_seconds()
@@ -163,7 +164,9 @@ def _cycle_stats(
                 "timestamp": newer[0].isoformat(
                     timespec="seconds"
                 ),
-                "seconds": round(gap_seconds, 2)
+                "seconds": round(gap_seconds, 2),
+                "vision_cycle_no": newer[3][1],
+                "gap_type": "within_board" if newer[3][0] == older[3][0] else "between_boards"
             })
 
     gaps = [
@@ -219,6 +222,7 @@ def _cycle_stats(
     valid_gaps = bool(gaps) and not truncated
 
     payload = {
+        "cycle_basis": "vision",
         "available": avg_ct is not None,
 
         # Cycle time statistics
@@ -245,6 +249,8 @@ def _cycle_stats(
             if avg_ct
             else None
         ),
+
+        "vision_cycles_per_hour": round(3600 / avg_ct, 2) if avg_ct else None,
 
         # Gap statistics
         "gap_avg_sec": (

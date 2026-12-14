@@ -59,7 +59,7 @@ def api_cycle_time(machine_id: str):
 
 @bp.get("/api/log_data/<machine_id>")
 def api_log_data(machine_id: str):
-    """Return bounded runtimebylog and boardresult rows to the central server."""
+    """Return bounded runtimebylog and HS vision events to the central server."""
     bad = _ensure_this_machine(machine_id)
     if bad:
         return bad
@@ -90,11 +90,12 @@ def api_log_data(machine_id: str):
         LIMIT :lim
     """)
     board_sql = text("""
-        SELECT timestamp, serial_number, action_name, result, source_file
+        SELECT timestamp, serial_number, action_name, result, source_file,
+               board_enter_timestamp, vision_cycle_no
         FROM boardresult
         WHERE timestamp >= :start_dt AND timestamp < :end_dt
-            AND action_name = 'product_discharge'
-        ORDER BY timestamp
+            AND action_name IN ('vision_start', 'vision_end')
+        ORDER BY timestamp, id
         LIMIT :lim
     """)
     params = {"start_dt": start_dt, "end_dt": end_dt, "lim": RUNTIME_LOG_BOARD_RES_LIMIT}
@@ -104,8 +105,8 @@ def api_log_data(machine_id: str):
     for col in ("start_ts", "end_ts"):
         if col in runtime_df:
             runtime_df[col] = pd.to_datetime(runtime_df[col]).dt.strftime("%Y-%m-%dT%H:%M:%S")
-    if "timestamp" in board_df:
-        board_df["timestamp"] = pd.to_datetime(board_df["timestamp"]).dt.strftime("%Y-%m-%dT%H:%M:%S")
+    for col in ("timestamp", "board_enter_timestamp"):
+        board_df[col] = pd.to_datetime(board_df[col]).dt.strftime("%Y-%m-%dT%H:%M:%S")
     # keeps each nonmissing cell and replaces missing values such as NaN and NaT with None
     runtime_df = runtime_df.astype(object).where(pd.notna(runtime_df), None)
     board_df = board_df.astype(object).where(pd.notna(board_df), None)

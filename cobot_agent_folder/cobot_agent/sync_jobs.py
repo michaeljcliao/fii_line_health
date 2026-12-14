@@ -132,9 +132,13 @@ def start_sync_workers():
         # Check the existing writer dependencies before starting either loop.
         from .adjust_runtime_sync import run_once as adjusted_run_once
         from cobot_runtime_writer_folder.runtimebylog_writer_cobot import run_once as runtimebylog_run_once
+        from .routes.shadow import _shadow_daily_loop
 
         if not callable(adjusted_run_once) or not callable(runtimebylog_run_once):
             raise TypeError("Both writer modules must expose a callable run_once")
+        if not callable(_shadow_daily_loop):
+            raise TypeError("The shadow scheduler must be callable")
         threading.Thread(target=_sync_loop, daemon=True).start()
         threading.Thread(target=_runtime_log_loop, daemon=True).start()
+        threading.Thread(target=_shadow_daily_loop, daemon=True).start()
         _started = True
