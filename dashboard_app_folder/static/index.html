@@ -934,6 +934,10 @@
     <div id="oeeView" style="margin-top:14px; display:none;">
       <div class="panel">
         <div class="sectionTitle">Line OEE Report</div>
+        <div role="group" aria-label="Production line">
+          <button type="button" class="tabBtn active" data-oee-line="4" aria-pressed="true">Line 4</button>
+          <button type="button" class="tabBtn" data-oee-line="5" aria-pressed="false">Line 5</button>
+        </div>
         <div class="oeeControls">
           <div class="oeeField">
             <label for="oeeStartDate">Start Date</label>
@@ -1001,11 +1005,11 @@
         <details class="oeeMethod">
         <summary>Line OEE Calculation Methodology</summary>
         <div class="subtitle" style="margin-bottom:14px;">
-          <p>Line OEE uses Screw 2 as the bottleneck and takes RUN, IDLE, and STOP time from its runtime logs. A board counts as completed once the same serial number has a discharge record from each of the three cobots.</p>
+          <p>Line OEE uses the selected line’s bottleneck for RUN, IDLE, and STOP time from its runtime logs. A board counts as completed once the same serial number has a discharge record from each configured yield station on that line.</p>
           <ul>
-            <li><strong>Availability</strong> = Screw 2 RUN time ÷ planned production time. Planned production time is the selected period minus one hour per completed shift when Screw 2 has enough IDLE time to cover the full deduction.</li>
-            <li><strong>Performance</strong> = completed boards ÷ ideal board count. The ideal board count is Screw 2 RUN hours × 35 boards per RUN hour.</li>
-            <li><strong>Quality</strong> = passing boards ÷ completed boards. A completed board fails if any of the three cobots reports NG.</li>
+            <li><strong>Availability</strong> = the selected line’s bottleneck RUN time ÷ planned production time. Planned production time is the selected period minus one hour per completed shift when the selected line’s bottleneck has enough IDLE time to cover the full deduction.</li>
+            <li><strong>Performance</strong> = completed boards ÷ ideal board count. The ideal board count is the selected line’s bottleneck RUN hours × the line’s configured ideal rate.</li>
+            <li><strong>Quality</strong> = passing boards ÷ completed boards. A completed board fails if any required station reports NG.</li>
           </ul>
           <p><strong>Line OEE</strong> = Availability × Performance × Quality, displayed as a percentage.</p>
         </div>
@@ -1307,7 +1311,7 @@
   let _lastValidDateModal = "";
 
   const FULL_DAY_SEC = 24 * 3600;
-  const ADJUSTED_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+  const ADJUSTED_SYNC_INTERVAL_MS = 5 *60 * 1000;
 
   let exportMode = "day";
 
@@ -3404,6 +3408,20 @@ document.getElementById("goLiveModalBtn").addEventListener("click", goBackToLive
     inspectOeePeriod(oeePlot.selected??periods.length-1);
   }
 
+  let selectedOeeLine = "4";
+  let oeeRequestVersion = 0;
+  const oeeLineButtons = document.querySelectorAll("[data-oee-line]");
+  oeeLineButtons.forEach(button => button.addEventListener("click", () => {
+    if (selectedOeeLine === button.dataset.oeeLine) return;
+    selectedOeeLine = button.dataset.oeeLine;
+    oeeLineButtons.forEach(item => {
+      const active = item.dataset.oeeLine === selectedOeeLine;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-pressed", String(active));
+    });
+    calculateOee();
+  }));
+
   async function calculateOee(){
     const startDate = document.getElementById("oeeStartDate").value;
     const endDate = document.getElementById("oeeEndDate").value;
@@ -3411,6 +3429,10 @@ document.getElementById("goLiveModalBtn").addEventListener("click", goBackToLive
     const button = document.getElementById("calculateOeeBtn");
     const status = document.getElementById("oeeStatus");
 
+    const version = ++oeeRequestVersion;
+    button.disabled = false;
+    document.getElementById("oeeTableWrap").style.display = "none";
+    document.getElementById("oeeVisuals").hidden = true;
     status.classList.remove("error");
     if (!startDate || !endDate){
       status.textContent = "Select both a start date and an end date.";
@@ -3424,34 +3446,40 @@ document.getElementById("goLiveModalBtn").addEventListener("click", goBackToLive
     }
 
     const params = new URLSearchParams({
+      line: selectedOeeLine,
       granularity,
       start_date: startDate,
       end_date: endDate,
     });
     button.disabled = true;
-    status.textContent = "Retrieving Screw 2 and cobot data and calculating OEE...";
+    status.textContent = `Calculating Line ${selectedOeeLine} OEE...`;
     document.getElementById("oeeTableWrap").style.display = "none";
     document.getElementById("oeeVisuals").hidden = true;
 
     try{
       const response = await fetch(`/api/line/oee?${params.toString()}`, {cache:"no-store"});
       const data = await response.json().catch(() => ({}));
+      if (version !== oeeRequestVersion) return;
       if (!response.ok){
         const details = data.failures
           ? Object.entries(data.failures).map(([id, message]) => `${id}: ${message}`).join("; ")
           : (data.error || `Request failed (${response.status})`);
         throw new Error(details);
       }
+      if (String(data.line) !== selectedOeeLine) {
+        throw new Error("The server did not confirm the selected production line.");
+      }
       renderOeeRows(data.rows);
       initOeePlot(data.rows, granularity);
       status.textContent = `${data.rows.length} result row(s). Ideal rate: ${data.ideal_rate_boards_per_run_hour} boards per RUN hour.`;
     } catch(error){
+      if (version !== oeeRequestVersion) return;
       renderOeeRows([]);
       initOeePlot([], granularity);
       status.textContent = `OEE calculation failed: ${error.message}`;
       status.classList.add("error");
     } finally {
-      button.disabled = false;
+      if (version === oeeRequestVersion) button.disabled = false;
     }
   }
 

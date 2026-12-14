@@ -15,6 +15,18 @@
       "supports_refresh": false
     }
   },
+  "oee_lines": {
+    "4": {
+      "bottleneck_machine_id": "l4_demo",
+      "yield_machine_ids": ["l4_demo1", "l4_demo2", "l4_demo3"],
+      "ideal_boards_per_run_hour": 35
+    },
+    "5": {
+      "bottleneck_machine_id": "l5_demo",
+      "yield_machine_ids": ["l5_demo1", "l5_demo2", "l5_demo3"],
+      "ideal_boards_per_run_hour": 35
+    }
+  },
   "bottleneck_machine_id": "demo_machine",
   "yield_machine_ids": [
     "demo_machine_1",

@@ -2,7 +2,8 @@ from bisect import bisect_right
 from datetime import date, datetime, time, timedelta
 from typing import Dict, List, Tuple
 
-from config import BOTTLENECK_MACHINE_ID, IDEAL_BOARDS_PER_RUN_HOUR, LINE_STATE_IDS, SHIFT_DEDUCTION_SECONDS, YIELD_MACHINE_IDS
+# from config import BOTTLENECK_MACHINE_ID, IDEAL_BOARDS_PER_RUN_HOUR, LINE_STATE_IDS, SHIFT_DEDUCTION_SECONDS, YIELD_MACHINE_IDS
+from config import SHIFT_DEDUCTION_SECONDS
 from metrics.shifts import _parse_iso, _shift_windows_for_date
 
 
@@ -81,7 +82,7 @@ def _aggregation_windows(granularity: str, start_dt: datetime, end_dt: datetime)
 
 def _normalise_runtime(payloads: Dict[str, dict]) -> Dict[str, List[Tuple[datetime, datetime, str]]]:
     result: Dict[str, List[Tuple[datetime, datetime, str]]] = {}
-    for machine_id in LINE_STATE_IDS:
+    for machine_id in payloads: # loop through the keys
         rows = []
         for row in payloads[machine_id].get("runtime", []):
             try:
@@ -98,54 +99,56 @@ def _normalise_runtime(payloads: Dict[str, dict]) -> Dict[str, List[Tuple[dateti
     return result
 
 
-def _line_state_seconds(
-    runtime: Dict[str, List[Tuple[datetime, datetime, str]]],
-    parts: List[Tuple[datetime, datetime]],
-) -> Dict[str, float]:
-    totals = {"RUN": 0.0, "IDLE": 0.0, "STOP": 0.0, "UNKNOWN": 0.0}
-    starts = {
-        machine_id: [row[0] for row in runtime[machine_id]]
-        for machine_id in LINE_STATE_IDS
-    }
-    for part_start, part_end in parts:
-        boundaries = {part_start, part_end}
-        for rows in runtime.values():
-            for seg_start, seg_end, _ in rows:
-                if seg_start < part_end and seg_end > part_start:
-                    boundaries.add(max(part_start, seg_start))
-                    boundaries.add(min(part_end, seg_end))
-        ordered = sorted(boundaries)
-        for left, right in zip(ordered, ordered[1:]):
-            if right <= left:
-                continue
-            midpoint = left + (right - left) / 2
-            states = []
-            for machine_id in LINE_STATE_IDS:
-                index = bisect_right(starts[machine_id], midpoint) - 1
-                state = None
-                if index >= 0:
-                    seg_start, seg_end, candidate = runtime[machine_id][index]
-                    if seg_start <= midpoint < seg_end:
-                        state = candidate
-                states.append(state)
-            if any(state == "STOP" for state in states):
-                line_state = "STOP"
-            elif any(state in (None, "UNKNOWN") for state in states):
-                line_state = "UNKNOWN"
-            elif all(state == "RUN" for state in states):
-                line_state = "RUN"
-            else:
-                line_state = "IDLE"
-            totals[line_state] += (right - left).total_seconds()
-    return totals
+# def _line_state_seconds(
+#     payload: Dict[str, dict],
+#     runtime: Dict[str, List[Tuple[datetime, datetime, str]]],
+#     parts: List[Tuple[datetime, datetime]],
+# ) -> Dict[str, float]:
+#     totals = {"RUN": 0.0, "IDLE": 0.0, "STOP": 0.0, "UNKNOWN": 0.0}
+#     starts = {
+#         machine_id: [row[0] for row in runtime[machine_id]]
+#         for machine_id in payload
+#     }
+#     for part_start, part_end in parts:
+#         boundaries = {part_start, part_end}
+#         for rows in runtime.values():
+#             for seg_start, seg_end, _ in rows:
+#                 if seg_start < part_end and seg_end > part_start:
+#                     boundaries.add(max(part_start, seg_start))
+#                     boundaries.add(min(part_end, seg_end))
+#         ordered = sorted(boundaries)
+#         for left, right in zip(ordered, ordered[1:]):
+#             if right <= left:
+#                 continue
+#             midpoint = left + (right - left) / 2
+#             states = []
+#             for machine_id in payload:
+#                 index = bisect_right(starts[machine_id], midpoint) - 1
+#                 state = None
+#                 if index >= 0:
+#                     seg_start, seg_end, candidate = runtime[machine_id][index]
+#                     if seg_start <= midpoint < seg_end:
+#                         state = candidate
+#                 states.append(state)
+#             if any(state == "STOP" for state in states):
+#                 line_state = "STOP"
+#             elif any(state in (None, "UNKNOWN") for state in states):
+#                 line_state = "UNKNOWN"
+#             elif all(state == "RUN" for state in states):
+#                 line_state = "RUN"
+#             else:
+#                 line_state = "IDLE"
+#             totals[line_state] += (right - left).total_seconds()
+#     return totals
 
 
 def _bottleneck_state_seconds(
     runtime: Dict[str, List[Tuple[datetime, datetime, str]]],
     parts: List[Tuple[datetime, datetime]],
+    bottleneck_id: str
 ) -> Dict[str, float]:
     totals = {"RUN": 0.0, "IDLE": 0.0, "STOP": 0.0, "UNKNOWN": 0.0}
-    rows = runtime[BOTTLENECK_MACHINE_ID]
+    rows = runtime[bottleneck_id]
     starts = [row[0] for row in rows]
     for part_start, part_end in parts:
         boundaries = {part_start, part_end}
@@ -168,9 +171,9 @@ def _bottleneck_state_seconds(
     return totals
 
 
-def _completed_board_results(payloads: Dict[str, dict]) -> List[dict]:
+def _completed_board_results(payloads: Dict[str, dict], yield_ids: List[str]) -> List[dict]:
     by_serial: Dict[str, Dict[str, dict]] = {}
-    for machine_id in YIELD_MACHINE_IDS:
+    for machine_id in yield_ids:
         for row in payloads[machine_id].get("board_results", []):
             serial = str(row.get("serial_number") or "").strip()
             if not serial or str(row.get("action_name") or "") != "product_discharge":
@@ -190,12 +193,12 @@ def _completed_board_results(payloads: Dict[str, dict]) -> List[dict]:
 
     completed = []
     for serial, machine_rows in by_serial.items():
-        if not all(machine_id in machine_rows for machine_id in YIELD_MACHINE_IDS):
+        if not all(machine_id in machine_rows for machine_id in yield_ids):
             continue
         completed.append({
             "serial_number": serial,
-            "timestamp": max(machine_rows[m]["timestamp"] for m in YIELD_MACHINE_IDS),
-            "result": "NG" if any(machine_rows[m]["result"] == "NG" for m in YIELD_MACHINE_IDS) else "OK",
+            "timestamp": max(machine_rows[m]["timestamp"] for m in yield_ids),
+            "result": "NG" if any(machine_rows[m]["result"] == "NG" for m in yield_ids) else "OK",
         })
     return completed
 
@@ -221,13 +224,14 @@ def _completed_shift_count(
     return len(completed_ends)
 
 
-def _line_oee_rows(payloads: Dict[str, dict], windows: List[dict]) -> List[dict]:
+def _line_oee_rows(payloads: Dict[str, dict], windows: List[dict],
+                   bottleneck_id: str, yield_ids: List[str], ideal_rate: int) -> List[dict]:
     runtime = _normalise_runtime(payloads)
-    boards = _completed_board_results(payloads)
+    boards = _completed_board_results(payloads, yield_ids)
     rows = []
     for window in windows:
         parts = window.get("parts") or [(window["start"], window["end"])]
-        state_seconds = _bottleneck_state_seconds(runtime, parts)
+        state_seconds = _bottleneck_state_seconds(runtime, parts, bottleneck_id)
         requested_deduction = _completed_shift_count(parts) * SHIFT_DEDUCTION_SECONDS
         deduction_seconds = requested_deduction if state_seconds["IDLE"] >= requested_deduction else 0.0
         state_seconds["IDLE"] -= deduction_seconds
@@ -241,7 +245,7 @@ def _line_oee_rows(payloads: Dict[str, dict], windows: List[dict]) -> List[dict]
             sum((end - start).total_seconds() for start, end in parts) - deduction_seconds,
         )
         run_hours = state_seconds["RUN"] / 3600.0
-        ideal_yield = run_hours * IDEAL_BOARDS_PER_RUN_HOUR
+        ideal_yield = run_hours * ideal_rate
         availability = state_seconds["RUN"] / total_seconds if total_seconds else 0.0
         performance = total_yield / ideal_yield if ideal_yield else 0.0
         quality = yield_pass / total_yield if total_yield else 0.0
