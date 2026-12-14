@@ -5,7 +5,7 @@ from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
-from sqlalchemy import URL, create_engine, text
+from sqlalchemy import URL, create_engine, text, inspect
 from sqlalchemy.dialects.mysql import DATETIME, DOUBLE, VARCHAR
 
 from .config import (
@@ -48,22 +48,35 @@ def ensure_runtimebylog_table(engine, table_name: str = OUTPUT_TABLE) -> None:
     with engine.begin() as conn:
         conn.execute(text(ddl))
 
-def ensure_boardresult_table(engine, table_name: str = BOARD_TABLE) -> None:
-    ddl = f"""
-    CREATE TABLE IF NOT EXISTS `{table_name}` (
-      `id` BIGINT NOT NULL AUTO_INCREMENT,
-      `timestamp` DATETIME NOT NULL,
-      `serial_number` VARCHAR(255) NULL,
-      `action_name` VARCHAR(64) NOT NULL,
-      `result` VARCHAR(32) NULL,
-      `source_file` VARCHAR(1024) NOT NULL,
-      PRIMARY KEY (`id`),
-      INDEX `idx_board_timestamp` (`timestamp`),
-      INDEX `idx_board_serial_number` (`serial_number`)
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-    """
+def ensure_boardresult_table(engine) -> None:
     with engine.begin() as conn:
-        conn.execute(text(ddl))
+        conn.execute(text(f"""
+            CREATE TABLE IF NOT EXISTS `{BOARD_TABLE}` (
+                id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                timestamp DATETIME NOT NULL,
+                serial_number VARCHAR(255) NULL,
+                action_name VARCHAR(64) NOT NULL,
+                result VARCHAR(32) NULL,
+                source_file VARCHAR(1024) NOT NULL,
+                board_enter_timestamp DATETIME NULL,
+                vision_cycle_no TINYINT UNSIGNED NULL,
+                UNIQUE KEY uq_hs_vision_event
+                    (board_enter_timestamp, vision_cycle_no, action_name, timestamp)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        """))
+        columns = {column["name"] for column in inspect(conn).get_columns(BOARD_TABLE)}
+        for column, sql_type in (
+            ("board_enter_timestamp", "DATETIME"),
+            ("vision_cycle_no", "TINYINT UNSIGNED"),
+        ):
+            if column not in columns:
+                conn.execute(text(f"ALTER TABLE `{BOARD_TABLE}` ADD COLUMN {column} {sql_type} NULL"))
+        indexes = {index["name"] for index in inspect(conn).get_indexes(BOARD_TABLE)}
+        if "uq_hs_vision_event" not in indexes:
+            conn.execute(text(f"""
+                ALTER TABLE `{BOARD_TABLE}` ADD UNIQUE KEY uq_hs_vision_event
+                    (board_enter_timestamp, vision_cycle_no, action_name, timestamp)
+            """))
 
 def remove_runtime_duplicates(engine, table_name: str = OUTPUT_TABLE) -> int:
     sql = text(f"""
@@ -80,21 +93,21 @@ def remove_runtime_duplicates(engine, table_name: str = OUTPUT_TABLE) -> int:
         return max(0, int(result.rowcount or 0))
 
 
-def remove_board_duplicates(engine, table_name: str = BOARD_TABLE) -> int:
-    sql = text(f"""
-        DELETE duplicate_row
-        FROM `{table_name}` duplicate_row
-        INNER JOIN `{table_name}` keep_row
-          ON duplicate_row.timestamp = keep_row.timestamp
-         AND duplicate_row.serial_number <=> keep_row.serial_number
-         AND duplicate_row.action_name = keep_row.action_name
-         AND duplicate_row.result <=> keep_row.result
-         AND duplicate_row.source_file = keep_row.source_file
-         AND duplicate_row.id > keep_row.id
-    """)
-    with engine.begin() as conn:
-        result = conn.execute(sql)
-        return max(0, int(result.rowcount or 0))
+# def remove_board_duplicates(engine, table_name: str = BOARD_TABLE) -> int:
+#     sql = text(f"""
+#         DELETE duplicate_row
+#         FROM `{table_name}` duplicate_row
+#         INNER JOIN `{table_name}` keep_row
+#           ON duplicate_row.timestamp = keep_row.timestamp
+#          AND duplicate_row.serial_number <=> keep_row.serial_number
+#          AND duplicate_row.action_name = keep_row.action_name
+#          AND duplicate_row.result <=> keep_row.result
+#          AND duplicate_row.source_file = keep_row.source_file
+#          AND duplicate_row.id > keep_row.id
+#     """)
+#     with engine.begin() as conn:
+#         result = conn.execute(sql)
+#         return max(0, int(result.rowcount or 0))
 
 def ensure_runtime_unique_key(engine, table_name: str = OUTPUT_TABLE) -> None:
     check = text("""
@@ -132,7 +145,7 @@ def get_processed_source_file(engine) -> Optional[str]:
     with engine.connect() as conn:
         row = conn.execute(text("""
             SELECT source_file FROM runtimebylog_sync_state
-            WHERE writer_name = 'cobot' LIMIT 1
+            WHERE writer_name = 'hs' LIMIT 1
         """)).first()
     return str(row[0]) if row else None
 
@@ -141,97 +154,139 @@ def set_processed_source_file(engine, source_file: str) -> None:
         # ON DUPLICATE KEY UPDATE means if there were already rows, then update
         conn.execute(text("""
             INSERT INTO runtimebylog_sync_state (writer_name, source_file)
-            VALUES ('cobot', :source_file)
+            VALUES ('hs', :source_file)
             ON DUPLICATE KEY UPDATE
               source_file=VALUES(source_file), processed_at=CURRENT_TIMESTAMP
         """), {"source_file": source_file})
 
 def _sql_records(df: pd.DataFrame, datetime_columns: List[str]) -> List[Dict[str, Any]]:
-    out = df.copy()
+    out = df.astype(object).where(pd.notna(df), None)
     for column in datetime_columns:
-        if column in out.columns:
-            out[column] = pd.to_datetime(out[column]).dt.to_pydatetime()
-    # cell by cell: convert all columns to object first, AND THEN convert all
-    # NaN, NaT, pd.NA into None
-    out = out.astype(object).where(pd.notna(out), None)
+        if column in df.columns:
+            values = pd.to_datetime(df[column])
+            out[column] = pd.Series(
+                [None if pd.isna(value) else value.to_pydatetime() for value in values],
+                index=df.index,
+                dtype=object,
+            )
     return out.to_dict("records")
 
-def replace_derived_tables(
+def replace_runtime_table(
     engine,
     df_intervals: pd.DataFrame,
-    df_boards: pd.DataFrame,
     runtime_table: str = OUTPUT_TABLE,
-    board_table: str = BOARD_TABLE,
-) -> Tuple[int, int]:
-    """Replace both tables and commit each processed batch."""
+) -> int:
+    """Replace runtimebylog and commit each processed batch."""
     ensure_runtimebylog_table(engine, runtime_table)
-    ensure_boardresult_table(engine, board_table)
-    runtime_removed_before = remove_runtime_duplicates(engine, runtime_table)
-    board_removed_before = remove_board_duplicates(engine, board_table)
+    removed_before = remove_runtime_duplicates(engine, runtime_table)
     ensure_runtime_unique_key(engine, runtime_table)
 
     runtime_cols = [
         "start_ts", "end_ts", "state", "duration_sec", "duration_min",
         "start_action", "end_action",
     ]
-    board_cols = ["timestamp", "serial_number", "action_name", "result", "source_file"]
     runtime_rows = _sql_records(df_intervals.reindex(columns=runtime_cols), ["start_ts", "end_ts"])
-    board_rows = _sql_records(df_boards.reindex(columns=board_cols), ["timestamp"])
 
-    # the runtime row if already exist is treated as one that can be refreshed
     runtime_insert = text(f"""
         INSERT INTO `{runtime_table}`
-            (`start_ts`, `end_ts`, `state`, `duration_sec`, `duration_min`, `start_action`, `end_action`)
+          (`start_ts`, `end_ts`, `state`, `duration_sec`, `duration_min`, `start_action`, `end_action`)
         VALUES
-            (:start_ts, :end_ts, :state, :duration_sec, :duration_min, :start_action, :end_action)
+          (:start_ts, :end_ts, :state, :duration_sec, :duration_min, :start_action, :end_action)
         ON DUPLICATE KEY UPDATE
-            duration_sec = VALUES(duration_sec),
-            duration_min = VALUES(duration_min),
-            start_action = VALUES(start_action),
-            end_action = VALUES(end_action)
+          duration_sec = VALUES(duration_sec),
+          duration_min = VALUES(duration_min),
+          start_action = VALUES(start_action),
+          end_action = VALUES(end_action)
     """)
-    # the board row if already exists is deemed the same log seen again, so skip
-    # SELECT... build the candidate row
-    # FROM DUAL is a dummy table: optional here
-    board_insert = text(f"""
-        INSERT INTO `{board_table}`
-            (`timestamp`, `serial_number`, `action_name`, `result`, `source_file`)
-        SELECT :timestamp, :serial_number, :action_name, :result, :source_file
-        FROM DUAL
-        WHERE NOT EXISTS (
-            SELECT 1 FROM `{board_table}` existing
-            WHERE existing.timestamp = :timestamp
-                AND existing.serial_number <=> :serial_number
-                AND existing.action_name = :action_name
-                AND existing.result <=> :result
-                AND existing.source_file = :source_file
-        )
-    """)
-
-    # Complete re-parse, hence the deletion
     with engine.begin() as conn:
         conn.execute(text(f"DELETE FROM `{runtime_table}`"))
-        conn.execute(text(f"DELETE FROM `{board_table}`"))
-    
-    # each insert is size DB_BATCH_SIZE
+
     for i in range(0, len(runtime_rows), DB_BATCH_SIZE):
         with engine.begin() as conn:
             conn.execute(runtime_insert, runtime_rows[i:i + DB_BATCH_SIZE])
 
-    for i in range(0, len(board_rows), DB_BATCH_SIZE):
-        with engine.begin() as conn:
-            conn.execute(board_insert, board_rows[i:i + DB_BATCH_SIZE])
+    removed_after = remove_runtime_duplicates(engine, runtime_table)
+    if removed_before or removed_after:
+        print(f"[DB CHECK] runtime duplicates removed: before={removed_before} after={removed_after}")
 
-    runtime_removed_after = remove_runtime_duplicates(engine, runtime_table)
-    board_removed_after = remove_board_duplicates(engine, board_table)
-    if any((runtime_removed_before, board_removed_before, runtime_removed_after, board_removed_after)):
-        print(
-            "[DB CHECK] duplicates removed "
-            f"runtime(before={runtime_removed_before}, after={runtime_removed_after}) "
-            f"board(before={board_removed_before}, after={board_removed_after})"
-        )
+    return len(runtime_rows)
 
-    return len(runtime_rows), len(board_rows)
+# def replace_derived_tables(
+#     engine,
+#     df_intervals: pd.DataFrame,
+#     df_boards: pd.DataFrame,
+#     runtime_table: str = OUTPUT_TABLE,
+#     board_table: str = BOARD_TABLE,
+# ) -> Tuple[int, int]:
+#     """Replace both tables and commit each processed batch."""
+#     ensure_runtimebylog_table(engine, runtime_table)
+#     ensure_boardresult_table(engine, board_table)
+#     runtime_removed_before = remove_runtime_duplicates(engine, runtime_table)
+#     board_removed_before = remove_board_duplicates(engine, board_table)
+#     ensure_runtime_unique_key(engine, runtime_table)
+
+#     runtime_cols = [
+#         "start_ts", "end_ts", "state", "duration_sec", "duration_min",
+#         "start_action", "end_action",
+#     ]
+#     board_cols = ["timestamp", "serial_number", "action_name", "result", "source_file"]
+#     runtime_rows = _sql_records(df_intervals.reindex(columns=runtime_cols), ["start_ts", "end_ts"])
+#     board_rows = _sql_records(df_boards.reindex(columns=board_cols), ["timestamp"])
+
+#     # the runtime row if already exist is treated as one that can be refreshed
+#     runtime_insert = text(f"""
+#         INSERT INTO `{runtime_table}`
+#             (`start_ts`, `end_ts`, `state`, `duration_sec`, `duration_min`, `start_action`, `end_action`)
+#         VALUES
+#             (:start_ts, :end_ts, :state, :duration_sec, :duration_min, :start_action, :end_action)
+#         ON DUPLICATE KEY UPDATE
+#             duration_sec = VALUES(duration_sec),
+#             duration_min = VALUES(duration_min),
+#             start_action = VALUES(start_action),
+#             end_action = VALUES(end_action)
+#     """)
+#     # the board row if already exists is deemed the same log seen again, so skip
+#     # SELECT... build the candidate row
+#     # FROM DUAL is a dummy table: optional here
+#     board_insert = text(f"""
+#         INSERT INTO `{board_table}`
+#             (`timestamp`, `serial_number`, `action_name`, `result`, `source_file`)
+#         SELECT :timestamp, :serial_number, :action_name, :result, :source_file
+#         FROM DUAL
+#         WHERE NOT EXISTS (
+#             SELECT 1 FROM `{board_table}` existing
+#             WHERE existing.timestamp = :timestamp
+#                 AND existing.serial_number <=> :serial_number
+#                 AND existing.action_name = :action_name
+#                 AND existing.result <=> :result
+#                 AND existing.source_file = :source_file
+#         )
+#     """)
+
+#     # Complete re-parse, hence the deletion
+#     with engine.begin() as conn:
+#         conn.execute(text(f"DELETE FROM `{runtime_table}`"))
+#         conn.execute(text(f"DELETE FROM `{board_table}`"))
+    
+#     # each insert is size DB_BATCH_SIZE
+#     for i in range(0, len(runtime_rows), DB_BATCH_SIZE):
+#         with engine.begin() as conn:
+#             conn.execute(runtime_insert, runtime_rows[i:i + DB_BATCH_SIZE])
+
+#     for i in range(0, len(board_rows), DB_BATCH_SIZE):
+#         with engine.begin() as conn:
+#             conn.execute(board_insert, board_rows[i:i + DB_BATCH_SIZE])
+
+#     runtime_removed_after = remove_runtime_duplicates(engine, runtime_table)
+#     board_removed_after = remove_board_duplicates(engine, board_table)
+#     if any((runtime_removed_before, board_removed_before, runtime_removed_after, board_removed_after)):
+#         print(
+#             "[DB CHECK] duplicates removed "
+#             f"runtime(before={runtime_removed_before}, after={runtime_removed_after}) "
+#             f"board(before={board_removed_before}, after={board_removed_after})"
+#         )
+
+#     return len(runtime_rows), len(board_rows)
 
 def seed_state_builder_from_database(engine, 
                                      builder: StreamingStateBuilder,
@@ -294,59 +349,59 @@ def insert_runtime_batch(engine, df_intervals: pd.DataFrame, table_name: str = O
         conn.execute(sql, rows)
     return len(rows)
 
-class StreamingBoardWriter:
-    def __init__(self):
-        self.last_serial: Optional[str] = None
+# class StreamingBoardWriter:
+#     def __init__(self):
+#         self.last_serial: Optional[str] = None
 
-    def seed_from_database(self, engine, table_name: str = BOARD_TABLE) -> None:
-        sql = text(f"""
-            SELECT serial_number FROM `{table_name}`
-            WHERE serial_number IS NOT NULL AND serial_number <> ''
-            ORDER BY timestamp DESC, id DESC LIMIT 1
-        """)
-        with engine.connect() as conn:
-            row = conn.execute(sql).first()
-        # get the latest serial number in the boardresult table
-        if row is not None:
-            self.last_serial = str(row[0])
+#     def seed_from_database(self, engine, table_name: str = BOARD_TABLE) -> None:
+#         sql = text(f"""
+#             SELECT serial_number FROM `{table_name}`
+#             WHERE serial_number IS NOT NULL AND serial_number <> ''
+#             ORDER BY timestamp DESC, id DESC LIMIT 1
+#         """)
+#         with engine.connect() as conn:
+#             row = conn.execute(sql).first()
+#         # get the latest serial number in the boardresult table
+#         if row is not None:
+#             self.last_serial = str(row[0])
 
-    def write(self, engine, 
-              board_events: List[Dict[str, Any]], 
-              table_name: str = BOARD_TABLE) -> int:
-        if not board_events:
-            return 0
-        rows = []
-        for record in sorted(board_events, key=lambda r: pd.Timestamp(r["timestamp"])):
-            # prepares a board record for insertion into MySQL
-            row = dict(record)
-            serial = row.get("serial_number")
-            if serial is not None and not pd.isna(serial) and str(serial).strip():
-                self.last_serial = str(serial)
-            else:
-                # if no usable serial number, the cell is filled with last_serial
-                row["serial_number"] = self.last_serial
-            row["timestamp"] = pd.Timestamp(row["timestamp"]).to_pydatetime()
-            for key, value in list(row.items()):
-                # Convert all to None
-                if pd.isna(value):
-                    row[key] = None
-            rows.append(row)
-        sql = text(f"""
-            INSERT INTO `{table_name}`
-                (`timestamp`, `serial_number`, `action_name`, `result`, `source_file`)
-            SELECT :timestamp, :serial_number, :action_name, :result, :source_file FROM DUAL
-            WHERE NOT EXISTS (
-                SELECT 1 FROM `{table_name}` existing
-                WHERE existing.timestamp=:timestamp
-                AND existing.serial_number <=> :serial_number
-                AND existing.action_name=:action_name
-                AND existing.result <=> :result
-                AND existing.source_file=:source_file
-            )
-        """)
-        for index in range(0, len(rows), DB_BATCH_SIZE):
-            with engine.begin() as conn:
-                conn.execute(sql, rows[index:index + DB_BATCH_SIZE])
-        return len(rows)
+#     def write(self, engine, 
+#               board_events: List[Dict[str, Any]], 
+#               table_name: str = BOARD_TABLE) -> int:
+#         if not board_events:
+#             return 0
+#         rows = []
+#         for record in sorted(board_events, key=lambda r: pd.Timestamp(r["timestamp"])):
+#             # prepares a board record for insertion into MySQL
+#             row = dict(record)
+#             serial = row.get("serial_number")
+#             if serial is not None and not pd.isna(serial) and str(serial).strip():
+#                 self.last_serial = str(serial)
+#             else:
+#                 # if no usable serial number, the cell is filled with last_serial
+#                 row["serial_number"] = self.last_serial
+#             row["timestamp"] = pd.Timestamp(row["timestamp"]).to_pydatetime()
+#             for key, value in list(row.items()):
+#                 # Convert all to None
+#                 if pd.isna(value):
+#                     row[key] = None
+#             rows.append(row)
+#         sql = text(f"""
+#             INSERT INTO `{table_name}`
+#                 (`timestamp`, `serial_number`, `action_name`, `result`, `source_file`)
+#             SELECT :timestamp, :serial_number, :action_name, :result, :source_file FROM DUAL
+#             WHERE NOT EXISTS (
+#                 SELECT 1 FROM `{table_name}` existing
+#                 WHERE existing.timestamp=:timestamp
+#                 AND existing.serial_number <=> :serial_number
+#                 AND existing.action_name=:action_name
+#                 AND existing.result <=> :result
+#                 AND existing.source_file=:source_file
+#             )
+#         """)
+#         for index in range(0, len(rows), DB_BATCH_SIZE):
+#             with engine.begin() as conn:
+#                 conn.execute(sql, rows[index:index + DB_BATCH_SIZE])
+#         return len(rows)
 
 # def append_runtimebylog() is outdated

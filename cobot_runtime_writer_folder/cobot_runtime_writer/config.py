@@ -16,6 +16,10 @@ FINAL_END_MINUTES = settings.get("final_end_minutes", 10)
 OUTPUT_TABLE = settings.get("output_table", "runtimebylog")
 BOARD_TABLE = settings.get("board_table", "boardresult")
 DB_BATCH_SIZE = settings.get("db_batch_size", 1000)
+VISION_COLUMNS = [
+    "timestamp", "serial_number", "action_name", "result", "source_file",
+    "board_enter_timestamp", "vision_cycle_no",
+]
 
 mysql = settings["mysql"]
 MYSQL_HOST = mysql.get("host", "127.0.0.1")

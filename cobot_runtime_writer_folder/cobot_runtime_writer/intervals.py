@@ -88,6 +88,7 @@ def build_state_intervals_from_events(df_events: pd.DataFrame, end_time: Optiona
     df = df.sort_values("timestamp", kind="mergesort").reset_index(drop=True)
 
     mode = "RUN"  # RUN / STOP / IDLE
+    mode_before_large_gap: Optional[str] = None
     rows = []
     n = len(df)
 
@@ -98,7 +99,14 @@ def build_state_intervals_from_events(df_events: pd.DataFrame, end_time: Optiona
         t = df.loc[i, "timestamp"]
         action = str(df.loc[i, "action_name"])
 
-        if action == "machine_stop":
+        if action == "large_time_gap":
+            mode_before_large_gap = mode
+            mode = "IDLE"
+        elif action == "large_time_gap_end":
+            if mode_before_large_gap is not None:
+                mode = mode_before_large_gap
+                mode_before_large_gap = None
+        elif action == "machine_stop":
             mode = "STOP"
         elif action == "operator_action" and mode == "STOP":
             mode = "IDLE"
@@ -125,7 +133,14 @@ def build_state_intervals_from_events(df_events: pd.DataFrame, end_time: Optiona
         t_last = df.loc[n - 1, "timestamp"]
         action_last = str(df.loc[n - 1, "action_name"])
 
-        if action_last == "machine_stop":
+        if action_last == "large_time_gap":
+            mode_before_large_gap = mode
+            mode = "IDLE"
+        elif action_last == "large_time_gap_end":
+            if mode_before_large_gap is not None:
+                mode = mode_before_large_gap
+                mode_before_large_gap = None
+        elif action_last == "machine_stop":
             mode = "STOP"
         elif action_last == "operator_action" and mode == "STOP":
             mode = "IDLE"
@@ -159,6 +174,7 @@ def build_state_intervals_from_events(df_events: pd.DataFrame, end_time: Optiona
 class StreamingStateBuilder:
     def __init__(self):
         self.mode = "RUN"
+        self.mode_before_large_gap: Optional[str] = None
         self.previous: Optional[Dict[str, Any]] = None
         # intervals that are still eligible for merging
         self.interval_buffer = pd.DataFrame() 
@@ -190,7 +206,14 @@ class StreamingStateBuilder:
             previous_ts = pd.Timestamp(self.previous["timestamp"])
             # the previous event is the interval start, so its action determines the state
             action = str(self.previous.get("action_name") or "")
-            if action == "machine_stop":
+            if action == "large_time_gap":
+                self.mode_before_large_gap = self.mode
+                self.mode = "IDLE"
+            elif action == "large_time_gap_end":
+                if self.mode_before_large_gap is not None:
+                    self.mode = self.mode_before_large_gap
+                    self.mode_before_large_gap = None
+            elif action == "machine_stop":
                 self.mode = "STOP"
             elif action == "operator_action" and self.mode == "STOP":
                 self.mode = "IDLE"
@@ -214,8 +237,16 @@ class StreamingStateBuilder:
         if self.previous is None:
             return pd.DataFrame()
         previous_ts = pd.Timestamp(self.previous["timestamp"])
+        end_ts = previous_ts + pd.Timedelta(minutes=FINAL_END_MINUTES)
         action = str(self.previous.get("action_name") or "")
-        if action == "machine_stop":
+        if action == "large_time_gap":
+            self.mode_before_large_gap = self.mode
+            self.mode = "IDLE"
+        elif action == "large_time_gap_end":
+            if self.mode_before_large_gap is not None:
+                self.mode = self.mode_before_large_gap
+                self.mode_before_large_gap = None
+        elif action == "machine_stop":
             self.mode = "STOP"
         elif action == "operator_action" and self.mode == "STOP":
             self.mode = "IDLE"
@@ -223,7 +254,7 @@ class StreamingStateBuilder:
             self.mode = "RUN"
         tail = {
             "start_ts": previous_ts,
-            "end_ts": previous_ts + pd.Timedelta(minutes=FINAL_END_MINUTES),
+            "end_ts": end_ts,
             "state": self.mode, "duration_sec": FINAL_END_MINUTES * 60.0,
             "duration_min": float(FINAL_END_MINUTES), "start_action": action,
             "end_action": "__END__",
