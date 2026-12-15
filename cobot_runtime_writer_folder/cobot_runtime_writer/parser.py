@@ -1,242 +1,124 @@
 from __future__ import annotations
+
 import re
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from time import monotonic
+from typing import Any, Callable, Dict, Iterable, Optional
 import pandas as pd
 
-from .config import DB_BATCH_SIZE
-from .log_files import date_from_hourly_filename, list_hourly_log_files
+from .config import BAD_RE, MACHINE_ID, TIME_RE
+from .log_files import _date_from_folder, list_board_log_files, read_log
 
-LOG_TS = r"(?P<ts>\d{2}:\d{2}:\d{2})"
 
-def parse_time(ts: str, base_date: str) -> pd.Timestamp:
-    return pd.to_datetime(f"{base_date} {ts}")
+def _parts(line: str):
+    match = TIME_RE.match(line.rstrip("\r\n"))
+    return (match.group("time"), match.group("message").strip()) if match else None
 
-def build_machine_event_log_df(log_lines: List[str], base_date: str, source_file: str) -> pd.DataFrame:
-    """
-    Output columns:
-      timestamp, action_name, result, source_file
-    """
-    events: List[Dict[str, Any]] = []
-    boards: List[Dict[str, Any]] = []
 
-    for line in log_lines:
-        m = re.search(LOG_TS, line)
-        if not m:
-            continue
+BOARD_COLUMNS = ["start_ts", "end_ts", "serial_number", "result", "source_file"]
+SCAN = "Scanning the barcode"
+FINISHES = {"XY1 screw finish", "XY2 screw finish"}
+SERIAL_RE = re.compile(r'"serial_number"\s*:\s*"([^"\r\n]+)"')
 
-        ts = parse_time(m.group("ts"), base_date)
 
-        # STOP
-        if "The machine is stop" in line or "機臺已停止運行" in line or "已停止运行" in line:
-            events.append({"timestamp": ts, "action_name": "machine_stop", "result": None, "source_file": source_file})
-            continue
+def parse_board_log(path: Path, root: str | Path):
+    """Yield every scan segment. The folder date anchors the final scan."""
+    lines = read_log(path)
+    scan_indices = [i for i, line in enumerate(lines) if (parts := _parts(line)) and parts[1] == SCAN]
+    if not scan_indices:
+        return
+    date = _date_from_folder(path, root)
+    source = str(path.relative_to(Path(root)))
+    next_scan_clock = None
+    for index, stop in reversed(list(zip(scan_indices, scan_indices[1:] + [len(lines)]))):
+        clock = _parts(lines[index])[0]
+        # Walk backward across midnight, ignoring small clock reversals.
+        if next_scan_clock and clock >= "12:00:00" > next_scan_clock:
+            if datetime.strptime(clock, "%H:%M:%S") - datetime.strptime(next_scan_clock, "%H:%M:%S") > timedelta(hours=12):
+                date -= timedelta(days=1)
+        next_scan_clock = clock
+        start = datetime.fromisoformat(f"{date:%Y-%m-%d}T{clock}")
+        finishes = {}
+        for line in lines[index + 1:stop]:
+            parts = _parts(line)
+            if parts and parts[1] in FINISHES:
+                finish = datetime.fromisoformat(f"{date:%Y-%m-%d}T{parts[0]}")
+                if finish < start and start - finish > timedelta(hours=12):
+                    finish += timedelta(days=1)
+                finishes.setdefault(parts[1], finish)
+        serials = {serial.strip() for line in lines[index + 1:stop]
+                   for serial in SERIAL_RE.findall(line) if serial.strip()}
+        if len(serials) > 1:
+            print(f"[CONFLICT] Multiple serials in scan {start} from {source}")
+        end = max(finishes.values()) if FINISHES == finishes.keys() else None
+        if end is not None and (min(finishes.values()) < start or end <= start):
+            end = None
+        yield {
+            "start_ts": start,
+            "end_ts": end,
+            "finishes": finishes,
+            "sources": {source},
+            "serial_number": next(iter(serials)) if len(serials) == 1 else None,
+            "serial_conflict": len(serials) > 1,
+            "result": "NG" if any(BAD_RE.search(line) for line in lines[index:stop]) else "OK",
+            "source_file": source,
+        }
 
-        # OPERATOR ACTION
-        if "The operator sure ignore" in line or "操作員已確認屏蔽" in line or "操作员已确认屏蔽" in line:
-            events.append({"timestamp": ts, "action_name": "operator_action", "result": None, "source_file": source_file})
-            continue
 
-        # SYSTEM FREE DISK
-        if "free space" in line:
-            events.append({"timestamp": ts, "action_name": "disk_free_space", "result": None, "source_file": source_file})
-            continue
-
-        # START/RUN (kept for completeness; not used by state machine below)
-        if "The machine start to run" in line or "機臺開始運行" in line or "开始运行" in line:
-            events.append({"timestamp": ts, "action_name": "machine_start_run", "result": None, "source_file": source_file})
-            continue
-        if "Robot connect successful." in line or "連接成功" in line or "连接成功" in line:
-            events.append({"timestamp": ts, "action_name": "machine_start_run", "result": None, "source_file": source_file})
-            continue
-
-        # PRODUCT ENTER
-        if "Product is entering" in line or "產品進入" in line or "产品进入" in line:
-            events.append({"timestamp": ts, "action_name": "product_enter", "result": None, "source_file": source_file})
-            # boards.append({"timestamp": ts, "serial_number": None, "action_name": "product_enter", "result": None, "source_file": source_file})
-            continue
-
-        # SN CAPTURE
-        if "Scanner read code Pass , ProductSN: " in line or "成功, ProductSN: " in line:
-            # Extract serial number if available
-            sn_match = re.search(r"ProductSN: (\w+)", line)
-            serial_number = sn_match.group(1) if sn_match else None
-            boards.append({"timestamp": ts, "serial_number": serial_number, "action_name": "sn_capture", "result": None, "source_file": source_file})
-
-        # PRODUCT DISCHARGE
-        if "Product discharge with OK state" in line or "正常排出" in line or "正常排出" in line:
-            events.append({"timestamp": ts, "action_name": "product_discharge", "result": "OK", "source_file": source_file})
-            boards.append({"timestamp": ts, "serial_number": None, "action_name": "product_discharge", "result": "OK", "source_file": source_file})
-
-            continue
-        if "Product discharge with NG state" in line or "異常排出" in line or "异常排出" in line:
-            events.append({"timestamp": ts, "action_name": "product_discharge", "result": "NG", "source_file": source_file})
-            boards.append({"timestamp": ts, "serial_number": None, "action_name": "product_discharge", "result": "NG", "source_file": source_file})
-            continue
-
-    df = pd.DataFrame(events)
-    df_boards = pd.DataFrame(boards)
-
-    if df.empty:
-        df = pd.DataFrame(columns=["timestamp", "action_name", "result", "source_file"])
-    else:
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
-        df = df.sort_values("timestamp").reset_index(drop=True)
-        df = df.drop_duplicates(subset=["timestamp", "action_name", "result", "source_file"], keep="first").reset_index(drop=True)
-
-    if df_boards.empty:
-        df_boards = pd.DataFrame(columns=["timestamp", "serial_number", "action_name", "result", "source_file"])
-    else:
-        df_boards["timestamp"] = pd.to_datetime(df_boards["timestamp"])
-        df_boards = df_boards.sort_values("timestamp").reset_index(drop=True)
-        df_boards = df_boards.drop_duplicates(subset=["timestamp", "serial_number", "action_name", "result", "source_file"], keep="first").reset_index(drop=True)
-        # Only the serial number belongs to subsequent board events. Forward
-        # filling every column can incorrectly copy an earlier OK/NG result.
-        df_boards["serial_number"] = df_boards["serial_number"].ffill()
-
-    return df, df_boards
-
-def build_events_and_boards_from_month_folders(root: str | Path) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    files = list_hourly_log_files(root)
-    if not files:
-        print("[DEBUG] No matching YYYY_MM/YYYY_MM_DD_HH.txt files found.")
-        return (
-            pd.DataFrame(columns=["timestamp", "action_name", "result", "source_file"]),
-            pd.DataFrame(columns=["timestamp", "serial_number", "action_name", "result", "source_file"]),
-        )
-
-    frames = []
-    board_frames = []
-    for f in files:
-        base_date = date_from_hourly_filename(f)
-        if not base_date:
-            continue
-
-        line_count = 0
-        event_count = 0
-        try:
-            with open(f, "r", encoding="utf-8", errors="ignore") as fh:
-                line_batch = []
-                for raw_line in fh:
-                    line = raw_line.rstrip("\n")
-                    if not line.strip():
-                        continue
-                    line_batch.append(line)
-                    line_count += 1
-                    # Use like a while loop, if true code goes back to the top of
-                    # the loop and read the next line
-                    if len(line_batch) < DB_BATCH_SIZE:
-                        continue
-                    df, df_boards = build_machine_event_log_df(line_batch, base_date=base_date, source_file=str(f))
-                    event_count += len(df)
-                    if not df.empty:
-                        frames.append(df)
-                    if not df_boards.empty:
-                        board_frames.append(df_boards)
-                    line_batch = [] # start a fresh batch after processing
-
-                # This processes the last batch of lines that havent reached DB_BATCH_SIZE
-                if line_batch:
-                    df, df_boards = build_machine_event_log_df(line_batch, base_date=base_date, source_file=str(f))
-                    event_count += len(df)
-                    if not df.empty:
-                        frames.append(df)
-                    if not df_boards.empty:
-                        board_frames.append(df_boards)
-        except Exception as e:
-            print(f"Warning: failed to read {f}: {e}")
-            continue
-
-        print(f"[DEBUG] Parsed {line_count:,} line(s), found {event_count:,} event(s): {f.name}")
-
-    if not frames:
-        print("[DEBUG] Log files were read, but no recognized machine events were found.")
-        out = pd.DataFrame(columns=["timestamp", "action_name", "result", "source_file"])
-    else:
-        out = pd.concat(frames, ignore_index=True)
-        out["timestamp"] = pd.to_datetime(out["timestamp"])
-        out = out.sort_values("timestamp").reset_index(drop=True)
-
-    if not board_frames:
-        print("[DEBUG] Log files were read, but no recognized board events were found.")
-        df_boards = pd.DataFrame(columns=["timestamp", "serial_number", "action_name", "result", "source_file"])
-    else:
-        out_boards = pd.concat(board_frames, ignore_index=True)
-        out_boards["timestamp"] = pd.to_datetime(out_boards["timestamp"])
-        out_boards = out_boards.sort_values("timestamp").reset_index(drop=True)
-        # A capture and discharge can straddle two hourly text files.
-        out_boards["serial_number"] = out_boards["serial_number"].ffill()
-
-    print(
-        f"[DEBUG] Built {len(out):,} total event(s) from "
-        f"{out['timestamp'].min()} through {out['timestamp'].max()}."
-    )
-
-    return out, out_boards
-
-# Out-dated function, not used anywhere
-# def build_events_from_month_folders(root: str | Path) -> pd.DataFrame:
-#     """Backward-compatible event-only parser."""
-#     events, _ = build_events_and_boards_from_month_folders(root)
-#     return events
-
-def iter_event_batches(
+def build_board_dataframe(
     root: str | Path,
-    files: Optional[List[Path]] = None,
-    after_timestamp: Optional[pd.Timestamp] = None,
-):
-    """Pause file parsing whenever 1,000 recognized machine events accumulate."""
-    pending_events: List[Dict[str, Any]] = []
-    pending_boards: List[Dict[str, Any]] = []
-    for path in (files if files is not None else list_hourly_log_files(root)):
-        base_date = date_from_hourly_filename(path)
-        if not base_date:
-            continue
-        try:
-            with open(path, "r", encoding="utf-8", errors="ignore") as handle:
-                line_batch = []
-                for raw_line in handle:
-                    line = raw_line.rstrip("\n")
-                    if not line.strip():
-                        continue
-                    match = re.search(LOG_TS, line)
-                    if not match:
-                        continue
-                    line_timestamp = parse_time(match.group("ts"), base_date)
-                    # after_timestamp is the latest end_ts found in the db table
-                    # so only line_stamp strictly after the after_timestamp is parsed
-                    if after_timestamp is not None and line_timestamp <= after_timestamp:
-                        continue
-                    line_batch.append(line)
-                    if len(line_batch) < DB_BATCH_SIZE:
-                        continue
-                    events, boards = build_machine_event_log_df(line_batch, base_date, str(path))
-                    pending_events.extend(events.to_dict("records"))
-                    pending_boards.extend(boards.to_dict("records"))
-                    line_batch = []
-                    while len(pending_events) >= DB_BATCH_SIZE:
-                        event_batch = pending_events[:DB_BATCH_SIZE]
-                        pending_events = pending_events[DB_BATCH_SIZE:]
-                        cutoff = pd.Timestamp(event_batch[-1]["timestamp"])
-                        # this cutoff from the event batch controls the number 
-                        # of board rows, could be zero
-                        board_batch = [r for r in pending_boards if pd.Timestamp(r["timestamp"]) <= cutoff]
-                        pending_boards = [r for r in pending_boards if pd.Timestamp(r["timestamp"]) > cutoff]
-                        # next(_, _) is called; both batch are still there when
-                        # the next pair is asked for, starting from the same reading position
-                        yield event_batch, board_batch
-                if line_batch:
-                    events, boards = build_machine_event_log_df(line_batch, base_date, str(path))
-                    pending_events.extend(events.to_dict("records"))
-                    pending_boards.extend(boards.to_dict("records"))
-                    while len(pending_events) >= DB_BATCH_SIZE:
-                        event_batch = pending_events[:DB_BATCH_SIZE]
-                        pending_events = pending_events[DB_BATCH_SIZE:]
-                        cutoff = pd.Timestamp(event_batch[-1]["timestamp"])
-                        board_batch = [r for r in pending_boards if pd.Timestamp(r["timestamp"]) <= cutoff]
-                        pending_boards = [r for r in pending_boards if pd.Timestamp(r["timestamp"]) > cutoff]
-                        yield event_batch, board_batch
-        except Exception as exc:
-            print(f"Warning: failed to stream {path}: {exc}")
-    if pending_events or pending_boards:
-        yield pending_events, pending_boards
+    files: Optional[Iterable[Path]] = None,
+    *,
+    verbose: bool = False,
+    read_segments: Optional[Callable[[Path], Iterable[Dict[str, Any]]]] = None,
+) -> pd.DataFrame:
+    cycles = {}
+    conflicts = set()
+    duplicates = 0
+    paths = list(files) if files is not None else list_board_log_files(root)
+    total = len(paths)
+    started = last_report = monotonic()
+    print(f"[PARSE] {MACHINE_ID}: scanning {total:,} log file(s)", flush=True)
+    for index, path in enumerate(paths, start=1):
+        now = monotonic()
+        if verbose or total <= 20 or index in (1, total) or index % 100 == 0 or now - last_report >= 5:
+            print(f"[PARSE] Processing {index:,}/{total:,}: {path} "
+                  f"| unique scans so far={len(cycles):,} | elapsed={now - started:.1f}s", flush=True)
+            last_report = now
+        segments = parse_board_log(path, root) if read_segments is None else read_segments(path)
+        for row in segments:
+            start = row["start_ts"]
+            previous = cycles.get(start)
+            if previous is None:
+                cycles[start] = row
+                continue
+            duplicates += 1
+            for axis, timestamp in row["finishes"].items():
+                existing = previous["finishes"].setdefault(axis, timestamp)
+                if existing != timestamp:
+                    conflicts.add(start)
+            previous["sources"].update(row["sources"])
+            row["sources"] = previous["sources"]
+            row["finishes"] = previous["finishes"]
+            serials = {previous["serial_number"], row["serial_number"]} - {None}
+            serial_conflict = previous["serial_conflict"] or row["serial_conflict"] or len(serials) > 1
+            if previous["end_ts"] is None and row["end_ts"] is not None:
+                cycles[start] = row
+            cycle = cycles[start]
+            finishes = cycle["finishes"]
+            if FINISHES == finishes.keys() and min(finishes.values()) >= start and max(finishes.values()) > start:
+                cycle["end_ts"] = max(finishes.values())
+            cycle["serial_conflict"] = serial_conflict
+            cycle["serial_number"] = next(iter(serials)) if len(serials) == 1 and not serial_conflict else None
+            if previous["result"] == "NG" or row["result"] == "NG":
+                cycle["result"] = "NG"
+    print(f"[PARSE] Finished processing {total:,} files. Summarizing {len(cycles):,} unique scans.", flush=True)
+    rows = [row for start, row in sorted(cycles.items())
+            if row["end_ts"] is not None and start not in conflicts]
+    pending = sum(row["end_ts"] is None for row in cycles.values())
+    serial_conflicts = sum(row["serial_conflict"] for row in cycles.values())
+    print(f"[PARSE] complete={len(rows):,} duplicates={duplicates:,} incomplete={pending:,} "
+          f"timing_conflicts={len(conflicts):,} serial_conflicts={serial_conflicts:,} "
+          f"missing_serial={sum(row['serial_number'] is None for row in rows):,} | elapsed={monotonic() - started:.1f}s", flush=True)
+    return pd.DataFrame(rows, columns=BOARD_COLUMNS + ["sources"])

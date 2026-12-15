@@ -52,12 +52,12 @@ def _cycle_stats(
     sql = text(f"""
         SELECT
             timestamp,
-            serial_number,
+            source_file,
             action_name,
             id
         FROM boardresult
         WHERE action_name IN (
-            'sn_capture',
+            'screw_scan',
             'product_discharge'
         )
         AND timestamp >= :start_dt
@@ -104,66 +104,49 @@ def _cycle_stats(
     completed = []
     invalid = 0
 
-    for row in events:
+    for index, row in enumerate(events):
         ts = row["timestamp"]
-        action = row["action_name"]
-        sn = str(row["serial_number"] or "").strip()
-
-        if action == "sn_capture":
-
+        source = row["source_file"]
+        if row["action_name"] == "screw_scan":
             if pending is not None:
                 invalid += 1
+            pending = (ts, source, index)
+            continue
 
-            pending = (ts, sn)
-
-        elif action == "product_discharge":
-        
-            if pending is None:
-                invalid += 1
-                continue
-
-            start, captured_sn = pending
+        if pending is None or pending[1] != source:
+            invalid += 1
             pending = None
+            continue
 
-            seconds = (ts - start).total_seconds()
-            
-            if (
-                seconds <= 0
-                or not captured_sn
-                or (sn and sn != captured_sn)
-            ):
-                invalid += 1
-                continue
+        start, _, start_index = pending
+        pending = None
+        seconds = (ts - start).total_seconds()
+        if seconds <= 0:
+            invalid += 1
+            continue
+        if weekdays_only and (start.weekday() >= 5 or ts.weekday() >= 5):
+            continue
 
-            if weekdays_only and ts.weekday() >= 5:
-                continue
+        completed.append((start, ts, seconds, start_index, index))
 
-            completed.append((start, ts, seconds))
-
-    # Keep the latest 50 completed cycles.
     if live:
         completed = completed[-CYCLE_LIVE_SAMPLE:]
 
-    cycles = [row[2] for row in completed] # row[2] is the duration_seconds
-    
-    # Calculate inter-cycle gaps.
-    # 50 consecutive cycles produce 49 gaps.
+    cycles = [row[2] for row in completed]
     gap_records = []
-
-    for older, newer in zip(
-        completed,
-        completed[1:]
-    ):
-        gap_seconds = (
-            newer[0] - older[1] # capture time of newer - discharge time of older
-        ).total_seconds()
-
+    for older, newer in zip(completed, completed[1:]):
+        # Skip any gap that would span an intervening unpaired board event.
+        if newer[3] != older[4] + 1:
+            continue
+        # A weekday-only range must not create a gap across the weekend.
+        if weekdays_only and (newer[0].date() - older[1].date()).days > 1:
+            continue
+        gap_seconds = (newer[0] - older[1]).total_seconds()
         if gap_seconds >= 0:
             gap_records.append({
-                "timestamp": newer[0].isoformat(
-                    timespec="seconds"
-                ),
-                "seconds": round(gap_seconds, 2)
+                "timestamp": newer[0].isoformat(timespec="seconds"),
+                "seconds": round(gap_seconds, 2),
+                "gap_type": "between_boards",
             })
 
     gaps = [
@@ -219,6 +202,7 @@ def _cycle_stats(
     valid_gaps = bool(gaps) and not truncated
 
     payload = {
+        "cycle_basis": "screw",
         "available": avg_ct is not None,
 
         # Cycle time statistics

@@ -1,5 +1,7 @@
 {
+  "machine_id": "demo_1",
   "log_folder": "D:/YourLocation/YourLog",
+  "log_filename": "Log-EN.txt",
   "export_csv_path": "runtimebylog.csv",
   "mysql": {
     "host": "127.0.0.1",
@@ -11,5 +13,9 @@
   "final_end_minutes": 10,
   "output_table": "runtimebylog",
   "board_table": "boardresult",
+  "sync_table": "runtimebylog_sync_state",
+  "file_cache_table": "runtimebylog_screw_file_cache",
+  "file_cache_version": 1,
+  "wait_idle_seconds": 100.0,
   "db_batch_size": 1000
 }
