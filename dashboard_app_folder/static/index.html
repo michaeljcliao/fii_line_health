@@ -1236,13 +1236,14 @@
             </label>
 
             <div class="checkGrid" id="exportMachineChecks">
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="screw1" checked /> <span>Line 3 Screw Machine 1</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="screw2" checked /> <span>Line 3 Screw Machine 2</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="hs" checked /> <span>Line 3 HS Placement</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="cobot1" checked /> <span>Line 3 Cobot 1</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="cobot2" checked /> <span>Line 3 Cobot 2</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="cobot3" checked /> <span>Line 3 Cobot 3</span></label>
-              <label class="checkRow"><input type="checkbox" class="fileOnlyStationChk" value="repair1" checked /> <span>Line 3 Repair Station 1 (files only)</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="screw1_line4" checked /> <span>Line 4 Screw Machine 1</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="screw2_line4" checked /> <span>Line 4 Screw Machine 2</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="hs_line4" checked /> <span>Line 4 HS Placement</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="sixscrew_line4" checked /> <span>Line 4 SixScrew</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="screw1_line5" checked /> <span>Line 5 Screw Machine 1</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="screw2_line5" checked /> <span>Line 5 Screw Machine 2</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="hs_line5" checked /> <span>Line 5 HS Placement</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="sixscrew_line5" checked /> <span>Line 5 SixScrew</span></label>
             </div>
 
             <div class="helperText">
@@ -1283,16 +1284,18 @@
 <script>
   // ---- Machines shown on the main page
   const MACHINES = [
-    { id: "screw1", label: "Line 3 Screw Machine 1", needsRefresh: false },
-    { id: "screw2", label: "Line 3 Screw Machine 2", needsRefresh: false },
-    { id: "hs", label: "Line 3 HS Placement", needsRefresh: false },
-    { id: "cobot1", label: "Line 3 Cobot 1",         needsRefresh: false  },
-    { id: "cobot2", label: "Line 3 Cobot 2",         needsRefresh: false  },
-    { id: "cobot3", label: "Line 3 Cobot 3",         needsRefresh: false  },
+    { id: "screw1_line4", label: "Line 4 Screw Machine 1", needsRefresh: false },
+    { id: "screw2_line4", label: "Line 4 Screw Machine 2", needsRefresh: false },
+    { id: "hs_line4", label: "Line 4 HS Placement",     needsRefresh: false  },
+    { id: "sixscrew_line4", label: "Line 4 Six Screw",     needsRefresh: false  },
+    { id: "screw1_line5", label: "Line 5 Screw Machine 1", needsRefresh: false },
+    { id: "screw2_line5", label: "Line 5 Screw Machine 2", needsRefresh: false },
+    { id: "hs_line5", label: "Line 5 HS Placement",     needsRefresh: false  },
+    { id: "sixscrew_line5", label: "Line 5 Six Screw",     needsRefresh: false  },
   ];
 
   const FILE_ONLY_STATIONS = [
-    { id: "repair1", label: "Line 3 Repair Station 1 (files only)" },
+    
   ];
 
   function getMachineMeta(machineId){
