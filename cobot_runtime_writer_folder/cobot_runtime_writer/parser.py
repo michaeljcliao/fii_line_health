@@ -225,6 +225,17 @@ def iter_event_batches(
                         # next(_, _) is called; both batch are still there when
                         # the next pair is asked for, starting from the same reading position
                         yield event_batch, board_batch
+                if line_batch:
+                    events, boards = build_machine_event_log_df(line_batch, base_date, str(path))
+                    pending_events.extend(events.to_dict("records"))
+                    pending_boards.extend(boards.to_dict("records"))
+                    while len(pending_events) >= DB_BATCH_SIZE:
+                        event_batch = pending_events[:DB_BATCH_SIZE]
+                        pending_events = pending_events[DB_BATCH_SIZE:]
+                        cutoff = pd.Timestamp(event_batch[-1]["timestamp"])
+                        board_batch = [r for r in pending_boards if pd.Timestamp(r["timestamp"]) <= cutoff]
+                        pending_boards = [r for r in pending_boards if pd.Timestamp(r["timestamp"]) > cutoff]
+                        yield event_batch, board_batch
         except Exception as exc:
             print(f"Warning: failed to stream {path}: {exc}")
     if pending_events or pending_boards:
