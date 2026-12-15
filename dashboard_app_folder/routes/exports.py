@@ -10,7 +10,7 @@ import requests
 from flask import Blueprint, Response, current_app, jsonify, request, send_file
 
 from agent_client import _fetch_machine_day, fetch_station_archive, upload_station_file
-from config import BOTTLENECK_MACHINE_ID, FILE_STATIONS, MACHINES
+from config import OEE_LINES, MACHINES
 from metrics.shifts import (
     _aggregate_period_rows, _compute_shift_rows_from_day, _daterange,
     _period_bounds, _state_totals_from_day,
@@ -277,6 +277,12 @@ def api_export_shifts():
 @bp.get("/api/export/report-data")
 def api_export_report_data():
     """Return bucketed state totals used by the standalone HTML report."""
+    line = request.args.get("line", "4")
+    if line not in OEE_LINES:
+        return jsonify({"error": f"Unknown OEE line: {line}"}), 400
+
+    line_settings = OEE_LINES[line]
+    bottleneck_id = line_settings["bottleneck_machine_id"]
     mode = (request.args.get("mode") or "day").strip().lower()
     if mode not in {"day", "week", "month"}:
         return jsonify({"error": "mode must be 'day', 'week', or 'month'"}), 400
@@ -297,7 +303,7 @@ def api_export_report_data():
         buckets.setdefault(period_start, {
             "start": max(period_start, start_d).isoformat(),
             "end": min(period_end, end_d).isoformat(),
-            BOTTLENECK_MACHINE_ID: {"run": 0.0, "idle": 0.0, "stop": 0.0},
+            "bottleneck": {"run": 0.0, "idle": 0.0, "stop": 0.0},
             "machines": {machine_id: 0.0 for machine_id in MACHINES},
             "machine_observed_seconds": {machine_id: 0.0 for machine_id in MACHINES},
         })
@@ -329,9 +335,9 @@ def api_export_report_data():
             observed = totals["run"] + totals["idle"] + totals["stop"]
             bucket["machines"][machine_id] += totals["stop"]
             bucket["machine_observed_seconds"][machine_id] += observed
-            if machine_id == BOTTLENECK_MACHINE_ID:
+            if machine_id == bottleneck_id:
                 for state in ("run", "idle", "stop"):
-                    bucket[BOTTLENECK_MACHINE_ID][state] += totals[state]
+                    bucket["bottleneck"][state] += totals[state]
     
     return jsonify({
         "mode": mode, "start_date": start_d.isoformat(), "end_date": end_d.isoformat(),
