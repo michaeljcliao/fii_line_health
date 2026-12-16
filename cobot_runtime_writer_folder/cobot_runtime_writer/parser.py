@@ -56,6 +56,14 @@ def build_machine_event_log_df(log_lines: List[str], base_date: str, source_file
             # boards.append({"timestamp": ts, "serial_number": None, "action_name": "product_enter", "result": None, "source_file": source_file})
             continue
 
+        # Record the scan time even when the scanner supplies no product ID.
+        if re.search(r"ProductSN\s*:\s*Ignore\b", line, re.IGNORECASE):
+            boards.append({
+                "timestamp": ts, "serial_number": None, "action_name": "sn_capture",
+                "result": "IGNORED", "source_file": source_file,
+            })
+            continue
+
         # SN CAPTURE
         if "Scanner read code Pass , ProductSN: " in line or "成功, ProductSN: " in line:
             # Extract serial number if available
@@ -88,11 +96,14 @@ def build_machine_event_log_df(log_lines: List[str], base_date: str, source_file
         df_boards = pd.DataFrame(columns=["timestamp", "serial_number", "action_name", "result", "source_file"])
     else:
         df_boards["timestamp"] = pd.to_datetime(df_boards["timestamp"])
-        df_boards = df_boards.sort_values("timestamp").reset_index(drop=True)
+        df_boards = df_boards.sort_values("timestamp", kind="stable").reset_index(drop=True)
         df_boards = df_boards.drop_duplicates(subset=["timestamp", "serial_number", "action_name", "result", "source_file"], keep="first").reset_index(drop=True)
         # Only the serial number belongs to subsequent board events. Forward
         # filling every column can incorrectly copy an earlier OK/NG result.
-        df_boards["serial_number"] = df_boards["serial_number"].ffill()
+        captures = df_boards["action_name"].eq("sn_capture")
+        previous_scan = df_boards["serial_number"].where(captures).shift()
+        df_boards.loc[~captures, "serial_number"] = previous_scan[~captures]
+        
 
     return df, df_boards
 
@@ -163,9 +174,11 @@ def build_events_and_boards_from_month_folders(root: str | Path) -> Tuple[pd.Dat
     else:
         out_boards = pd.concat(board_frames, ignore_index=True)
         out_boards["timestamp"] = pd.to_datetime(out_boards["timestamp"])
-        out_boards = out_boards.sort_values("timestamp").reset_index(drop=True)
+        out_boards = out_boards.sort_values("timestamp", kind="stable").reset_index(drop=True)
         # A capture and discharge can straddle two hourly text files.
-        out_boards["serial_number"] = out_boards["serial_number"].ffill()
+        captures = out_boards["action_name"].eq("sn_capture")
+        previous_scan = out_boards["serial_number"].where(captures).shift()
+        out_boards.loc[~captures, "serial_number"] = previous_scan[~captures]
 
     print(
         f"[DEBUG] Built {len(out):,} total event(s) from "

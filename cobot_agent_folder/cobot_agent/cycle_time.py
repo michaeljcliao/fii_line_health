@@ -54,6 +54,7 @@ def _cycle_stats(
             timestamp,
             serial_number,
             action_name,
+            result,
             id
         FROM boardresult
         WHERE action_name IN (
@@ -61,7 +62,7 @@ def _cycle_stats(
             'product_discharge'
         )
         AND timestamp >= :start_dt
-        AND timestamp <= :end_dt
+        AND timestamp < :end_dt
         ORDER BY
             timestamp {'DESC' if live else 'ASC'},
             id {'DESC' if live else 'ASC'}
@@ -114,7 +115,7 @@ def _cycle_stats(
             if pending is not None:
                 invalid += 1
 
-            pending = (ts, sn)
+            pending = (ts, sn, row["result"] == "IGNORED")
 
         elif action == "product_discharge":
         
@@ -122,15 +123,15 @@ def _cycle_stats(
                 invalid += 1
                 continue
 
-            start, captured_sn = pending
+            start, captured_sn, ignored = pending
             pending = None
 
             seconds = (ts - start).total_seconds()
             
             if (
                 seconds <= 0
-                or not captured_sn
-                or (sn and sn != captured_sn)
+                or (not captured_sn and not ignored)
+                or (sn and captured_sn and sn != captured_sn)
             ):
                 invalid += 1
                 continue

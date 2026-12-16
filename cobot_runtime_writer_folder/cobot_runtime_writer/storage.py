@@ -300,15 +300,15 @@ class StreamingBoardWriter:
 
     def seed_from_database(self, engine, table_name: str = BOARD_TABLE) -> None:
         sql = text(f"""
-            SELECT serial_number FROM `{table_name}`
-            WHERE serial_number IS NOT NULL AND serial_number <> ''
+            SELECT action_name, serial_number FROM `{table_name}`
+            WHERE action_name IN ('sn_capture', 'product_discharge')
             ORDER BY timestamp DESC, id DESC LIMIT 1
         """)
         with engine.connect() as conn:
             row = conn.execute(sql).first()
-        # get the latest serial number in the boardresult table
-        if row is not None:
-            self.last_serial = str(row[0])
+        self.last_serial = None
+        if row and row[0] == "sn_capture" and row[1]:
+            self.last_serial = str(row[1])
 
     def write(self, engine, 
               board_events: List[Dict[str, Any]], 
@@ -319,12 +319,15 @@ class StreamingBoardWriter:
         for record in sorted(board_events, key=lambda r: pd.Timestamp(r["timestamp"])):
             # prepares a board record for insertion into MySQL
             row = dict(record)
-            serial = row.get("serial_number")
-            if serial is not None and not pd.isna(serial) and str(serial).strip():
-                self.last_serial = str(serial)
-            else:
-                # if no usable serial number, the cell is filled with last_serial
+            if row["action_name"] == "sn_capture":
+                serial = row.get("serial_number")
+                self.last_serial = None if pd.isna(serial) else str(serial).strip() or None
+                if row.get("result") == "IGNORED":
+                    self.last_serial = None
                 row["serial_number"] = self.last_serial
+            elif row["action_name"] == "product_discharge":
+                row["serial_number"] = self.last_serial
+                self.last_serial = None
             row["timestamp"] = pd.Timestamp(row["timestamp"]).to_pydatetime()
             for key, value in list(row.items()):
                 # Convert all to None
