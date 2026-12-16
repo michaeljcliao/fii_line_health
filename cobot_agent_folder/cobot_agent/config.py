@@ -49,10 +49,11 @@ HTTP_HOST = settings.get("http_host", "0.0.0.0")
 HTTP_PORT = int(settings.get("http_port", 7001))
 START_SYNC_WORKERS = settings.get("start_sync_workers", True)
 
-HS_PHOTO_ROOT = Path(r"D:\IAG_Application_Logs\Images\newHS-20261124")
-HS_SHADOW_MODEL = settings.get("hs_shadow_model", "trained_model.joblib")
-HS_SHADOW_OUTPUT = (CONFIG_PATH.parent / settings["hs_shadow_output_folder"]).resolve()
-HS_SHADOW_HOUR = settings.get("hs_shadow_hour", 8)  # local machine time
+hs_settings = settings["hs"]
+HS_PHOTO_ROOT = Path(hs_settings["hs_photo_root"]) # Path(r"D:\IAG_Application_Logs\Images\newHS-20261124")
+HS_SHADOW_MODEL = hs_settings.get("hs_shadow_model", "trained_model.joblib")
+HS_SHADOW_OUTPUT = (CONFIG_PATH.parent / hs_settings["hs_shadow_output_folder"]).resolve()
+HS_SHADOW_HOUR = hs_settings.get("hs_shadow_hour", 8)  # local machine time
 SHADOW_IMAGE_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 

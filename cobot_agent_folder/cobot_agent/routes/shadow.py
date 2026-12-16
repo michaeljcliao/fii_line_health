@@ -12,7 +12,7 @@ from ..config import (
     THIS_MACHINE_ID, HS_PHOTO_ROOT, HS_SHADOW_MODEL, 
     HS_SHADOW_OUTPUT, HS_SHADOW_HOUR, SHADOW_IMAGE_EXT
 )
-from .shadow_heatsink_daily import run_daily_folder
+from ..shadow_heatsink_daily import run_daily_folder
 
 bp = Blueprint("shadow", __name__)
 
