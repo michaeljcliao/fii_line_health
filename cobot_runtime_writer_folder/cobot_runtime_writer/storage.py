@@ -26,6 +26,7 @@ from .config import (
     OUTPUT_TABLE,
     SYNC_TABLE,
     FILE_CACHE_TABLE,
+    FILE_CACHE_VERSION
 )
 from .log_files import _date_from_folder
 from .parser import parse_board_log
