@@ -1,0 +1,57 @@
+    /* Capacity report: hierarchy first, do not interpret high idle as a fault. */
+    .capacityLayout{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start;margin-top:14px;}
+    .gapAlerts{position:sticky;top:14px;max-height:80vh;overflow:auto;}
+    .gapAlerts h3{margin:0 0 10px;}
+    .gapAlertControls{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0;font-size:12px;color:var(--muted);}
+    .gapAlertControls select{max-width:100%;background:#172234;color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px;}
+    .gapAlertGroup{border:1px solid var(--border);border-radius:10px;padding:10px;margin-top:12px;}
+    .gapAlertGroup.gapAlertMatch{border-color:#fbbf24;background:rgba(251,191,36,.13);}
+    .gapAlertMatch summary{color:#fde68a;}
+    [data-gap-ranks]{cursor:pointer;}
+    .gapAlertGroup summary{cursor:pointer;padding-bottom:7px;}
+    .gapTimelineChart{margin-top:10px;overflow-x:auto;}
+    .gapTimelineChart svg{display:block;width:100%;min-width:540px;}
+    .gapTimelineChart svg text{fill:#b9c6d9;font:12px system-ui,sans-serif;}
+    .gapTimelineChart svg rect:hover,.gapTimelineChart svg rect:focus{stroke:white;stroke-width:1;}
+    .gapTimelineChart .gapCountLegend{display:flex;flex-wrap:wrap;gap:4px 12px;color:#b9c6d9;font-size:12px;}
+    .gapTimelineChart .gapCountLegend i{display:inline-block;width:10px;height:10px;margin-right:5px;}
+    .gapAlertGroup header,.gapAlertGroup summary{font-size:12px;color:#fbbf24;margin-bottom:8px;}
+    .gapAlertRow{padding:9px 0;border-top:1px solid var(--border);font-size:12px;}
+    .gapAlertRow strong{color:#fca5a5;float:right;}
+    .gapAlertBar{height:4px;background:#f87171;border-radius:3px;margin-top:7px;}
+    @media(max-width:1200px){.capacityLayout{grid-template-columns:minmax(0,1fr);}.gapAlerts{position:static;max-height:none;}}
+    .capacitySummary{font-size:14px;line-height:1.55;}
+    .capacitySummary strong{color:#fca5a5;}
+    .capacityCard{cursor:pointer;min-width:0;perspective:1200px;}
+    .capacityCard:focus-visible{outline:2px solid #93c5fd;outline-offset:2px;}
+    .capacityCard.flipped .capacityFront{display:none;}
+    .capacityCard.flipped .capacityBack{animation:capacityFlipIn .28s ease-out;}
+    @keyframes capacityFlipIn{from{transform:rotateY(-18deg);opacity:.55;}to{transform:rotateY(0);opacity:1;}}
+    .capacityCard:not(.flipped) .capacityBack{display:none;}
+    .capacityBack{min-height:275px;}
+    .capacityBackHead{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:12px;}
+    .capacityGapChart{width:100%;height:230px;display:block;overflow:visible;}
+    .capacityGapStats{border:1px solid var(--border);border-radius:10px;padding:9px;background:rgba(255,255,255,.025);}
+    .capacityGapStatsLabel{color:var(--muted);font-size:11px;margin-bottom:8px;}
+    .capacityGapStatsRow{display:flex;justify-content:space-between;gap:10px;font-size:11px;margin-top:8px;color:var(--muted);}
+    .capacityGapStatsRow b{color:var(--text);}
+    .capacityGapBox{width:100%;height:86px;display:block;}
+    .capacityBig.actual{font-size:39px;}
+    .capacityCard.constraint{border:2px solid #f87171;background:linear-gradient(145deg,rgba(239,68,68,.13),rgba(255,255,255,.02));}
+    .capacityCard.warning{border-color:rgba(245,158,11,.60);}
+    .capacityHead{display:flex;justify-content:space-between;gap:8px;align-items:flex-start;margin-bottom:12px;}
+    .capacityHead h3{font-size:19px;margin:0;line-height:1.2;}
+    .capacityTag{font-size:11px;font-weight:800;border-radius:8px;padding:5px 7px;color:#e5e7eb;background:rgba(255,255,255,.08);white-space:nowrap;}
+    .capacityTag.red{background:rgba(239,68,68,.20);color:#fca5a5;}
+    .capacityTag.amber{background:rgba(245,158,11,.18);color:#fcd34d;}
+    .capacityMain{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:13px;}
+    .capacityBig{font-size:30px;font-weight:900;line-height:1.15;font-variant-numeric:tabular-nums;}
+    .capacityLabel{font-size:12px;color:var(--muted);margin-bottom:5px;}
+    .capacityDetail{display:grid;grid-template-columns:1fr 1fr;gap:9px;font-size:13px;margin-top:13px;}
+    .capacityDetail>div{border-radius:9px;padding:9px;background:rgba(255,255,255,.045);}
+    .capacityDetail b{display:block;font-size:17px;margin-top:4px;}
+    .capacityBar{display:flex;height:12px;overflow:hidden;border-radius:9px;gap:2px;background:rgba(255,255,255,.08);}
+    .capacityBar>span{height:100%;min-width:0;}
+    .capacityLegend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);margin-top:6px;}
+    .capacityNote{font-size:12px;color:var(--muted);margin-top:11px;line-height:1.45;}
+    .capacityWarningText{color:#fca5a5;}

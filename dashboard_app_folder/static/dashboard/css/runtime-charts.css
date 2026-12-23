@@ -1,0 +1,178 @@
+    /* -------- Hourly chart -------- */
+    .hourlyChart{
+      display:grid;
+      grid-template-columns: 46px 1fr;
+      gap: 10px;
+      align-items: stretch;
+      margin-top: 8px;
+    }
+    .hourlyYAxis{
+      display:flex;
+      flex-direction:column;
+      justify-content:space-between;
+      color: var(--muted);
+      font-size: 11px;
+      padding: 10px 0 28px 0;
+    }
+    .hourlyRight{min-width:0;}
+    .hourlyPlot{
+      position: relative;
+      height: 220px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(0,0,0,0.18);
+      overflow: hidden;
+
+      display:flex;
+      gap: 6px;
+      padding: 12px 12px 28px 12px;
+    }
+    .hourlyPlot::before{
+      content:"";
+      position:absolute;
+      inset: 12px 12px 28px 12px;
+      background:
+        linear-gradient(to bottom,
+          rgba(255,255,255,0.08) 0,
+          rgba(255,255,255,0.08) 1px,
+          transparent 1px,
+          transparent 25%
+        );
+      background-size: 100% 25%;
+      pointer-events:none;
+    }
+    .hourCol{
+      flex: 1;
+      min-width: 0;
+      display:flex;
+      flex-direction:column;
+      justify-content:flex-end;
+      align-items:center;
+      gap: 6px;
+      position: relative;
+      z-index: 1;
+    }
+    .hourBar{
+      width: 100%;
+      height: 100%;
+      display:flex;
+      flex-direction:column-reverse;
+      border-radius: 12px;
+      overflow:hidden;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(0,0,0,0.12);
+      box-shadow: inset 0 0 0 1px rgba(0,0,0,.2);
+    }
+    .hourTick{
+      font-size: 10px;
+      color: var(--muted);
+      width: 100%;
+      text-align:center;
+      line-height: 1;
+      white-space:nowrap;
+      overflow:hidden;
+      text-overflow:ellipsis;
+    }
+    .hourlyXAxis{
+      display:flex;
+      justify-content:space-between;
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Week bars */
+    .weekChart{
+      display:grid;
+      grid-template-columns: 1fr;
+      gap: 0;
+      margin-top: 10px;
+      align-items: stretch;
+    }
+    .plotArea{
+      position: relative;
+      height: 190px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--panel2);
+      overflow: hidden;
+      display: flex;
+      gap: 10px;
+      padding: 12px 12px 30px 12px;
+    }
+    .plotArea::before{
+      content:"";
+      position:absolute;
+      inset: 12px 12px 30px 12px;
+      background:
+        linear-gradient(to bottom,
+          rgba(255,255,255,0.08) 0,
+          rgba(255,255,255,0.08) 1px,
+          transparent 1px,
+          transparent 25%
+        );
+      background-size: 100% 25%;
+      pointer-events:none;
+    }
+    .dayBarWrap{
+      flex: 1;
+      min-width: 0;
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      justify-content:flex-end;
+      gap: 6px;
+      position: relative;
+      z-index: 1;
+    }
+    .dayBar{
+      position: relative;
+      width: 100%;
+      max-width: 58px;
+      height: 100%;
+      display:flex;
+      flex-direction:column-reverse;
+      border-radius: 12px;
+      overflow:hidden;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(0,0,0,0.12);
+      box-shadow: inset 0 0 0 1px rgba(0,0,0,.2);
+    }
+    .pctTop{
+      font-size: 11px;
+      color: rgba(255,255,255,.92);
+      font-weight: 900;
+      line-height: 1;
+      margin-bottom: 2px;
+      text-shadow: 0 1px 2px rgba(0,0,0,.55);
+    }
+    .segRun{ background: rgba(34,197,94,.85); }
+    .segIdle{ background: rgba(245,158,11,.85); }
+    .segStop{ background: rgba(239,68,68,.85); }
+    .segLabel{
+      font-size: 10px;
+      color: rgba(255,255,255,.92);
+      text-align:center;
+      padding: 2px 0;
+      user-select:none;
+    }
+    .xLabel{
+      font-size: 11px;
+      color: var(--muted);
+      text-align:center;
+      width: 100%;
+      line-height: 1.15;
+      white-space:nowrap;
+      overflow:hidden;
+      text-overflow:ellipsis;
+    }
+    .legend{
+      display:flex;
+      gap: 14px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 12px;
+      align-items:center;
+      flex-wrap: wrap;
+    }
+
