@@ -15,7 +15,6 @@ DASHBOARD_PORT = settings.get("dashboard_port", "5000")
 
 MACHINES = settings["machines"]
 FILE_STATIONS = {**MACHINES, **settings["file_only_stations"]}
-OEE_LINES = settings["oee_lines"]
 BOTTLENECK_MACHINE_ID = settings["bottleneck_machine_id"]
 YIELD_MACHINE_IDS = tuple(settings["yield_machine_ids"])
 LINE_STATE_IDS = tuple(settings["line_state_ids"])
