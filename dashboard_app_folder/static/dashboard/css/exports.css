@@ -1,0 +1,54 @@
+    .exportGrid{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap:14px;
+    }
+    @media (max-width: 900px){
+      .exportGrid{ grid-template-columns: 1fr; }
+    }
+
+    .checkGrid{
+      display:grid;
+      grid-template-columns: repeat(2, minmax(0,1fr));
+      gap:8px 12px;
+      margin-top:8px;
+    }
+
+    .checkRow{
+      display:flex;
+      align-items:center;
+      gap:8px;
+      font-size:13px;
+      color:var(--text);
+    }
+
+    .exportBox{
+      background: var(--panel2);
+      border:1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+    }
+
+    .exportActions{
+      display:flex;
+      gap:10px;
+      justify-content:flex-end;
+      flex-wrap:wrap;
+      margin-top:14px;
+    }
+
+    .helperText{
+      font-size:12px;
+      color:var(--muted);
+      margin-top:8px;
+      line-height:1.35;
+    }
+    .btn.primary{
+      background:rgba(59,130,246,.18);
+      border-color:rgba(59,130,246,.55);
+      color:#dbeafe;
+      font-weight:800;
+    }
+    .btn:disabled{opacity:.55;cursor:wait;}
+    .exportStatus{min-height:18px;text-align:right;}
+
