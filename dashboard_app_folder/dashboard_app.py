@@ -1,26 +1,20 @@
 import os
 
-from flask import Flask
+from flask import Flask, render_template
 from werkzeug.exceptions import NotFound
 
 from routes import exports, machines, oee
 
 def create_app():
-    app = Flask(__name__, 
-                static_folder="static", 
-                static_url_path="")
-    # A blueprint groups related Flask routes so they can live in their own Python module
-    # app.get becomes bp.get
+    app = Flask(__name__)
+
     for blueprint in (machines.bp, oee.bp, exports.bp):
         app.register_blueprint(blueprint)
 
     @app.get("/")
     def root():
-        try:
-            return app.send_static_file("index.html")
-        except NotFound:
-            return ("Dashboard API is running. Add the dashboard frontend to static/index.html. "
-                    '<a href="/api/health">API health</a>.')
+        # since template/ and static/ is flask's default
+        return render_template("index.html")
     
     return app
 
