@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Multi Machine Dashboard</title>
+  <link rel="stylesheet" href="/static/dashboard/css/base.css">
+  <link rel="stylesheet" href="/static/dashboard/css/layout-controls.css">
+  <link rel="stylesheet" href="/static/dashboard/css/runtime-charts.css">
+  <link rel="stylesheet" href="/static/dashboard/css/live-controls.css">
+  <link rel="stylesheet" href="/static/dashboard/css/errors.css">
+  <link rel="stylesheet" href="/static/dashboard/css/exports.css">
+  <link rel="stylesheet" href="/static/dashboard/css/oee.css">
+  <link rel="stylesheet" href="/static/dashboard/css/capacity.css">
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <div class="title">Multi Machine Dashboard v.261117</div>
+        <div class="subtitle">Pick a date (or leave blank for Live). Click any machine card for details.</div>
+      </div>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+        <label class="subtitle" style="display:flex; gap:8px; align-items:center;">
+          Date:
+          <input id="mainDatePick" type="date" class="ctrlInput" />
+        </label>
+
+        <!-- Live toggle (only shown when NO date is selected) -->
+        <div class="segToggle" id="mainLiveToggle">
+          <button type="button" class="segOpt active" data-mode="today">Live (Today)</button>
+          <button type="button" class="segOpt" data-mode="shift">Live (Current Shift)</button>
+          <div class="segCover" aria-hidden="true"></div>
+        </div>
+
+        <!-- Inquiry controls (only shown when a date IS selected) -->
+        <div id="mainInquiryControls" style="display:none;">
+          <div class="pillBar" id="mainInquiryBar">
+            <button type="button" class="pillBtn" data-qmode="shift">By Shift</button>
+            <button type="button" class="pillBtn active" data-qmode="day">Whole Day</button>
+            <button type="button" class="pillBtn" data-qmode="production" title="7:00 a.m. to 7:00 a.m. the next day">By Production Day</button>
+            <button type="button" class="pillBtn" data-qmode="week">The Week</button>
+            <button type="button" class="pillBtn" data-qmode="month">The Month</button>
+          </div>
+
+          <div class="pillBar" id="mainShiftBar" style="display:none; margin-top:8px;">
+            <button type="button" class="pillBtn" data-shift="s3">3rd Shift (12am–7am)</button>
+            <button type="button" class="pillBtn active" data-shift="s1">1st Shift (7am–3:30pm)</button>
+            <button type="button" class="pillBtn" data-shift="s2">2nd Shift (3:30pm–12am)</button>
+          </div>
+        </div>
+
+        <button class="btn" id="downloadDataBtn">Download Data</button>
+        <button class="btn" id="goLiveMainBtn" style="display:none;">Go back to Live</button>
+
+        <div class="subtitle" id="lastUpdated">—</div>
+      </div>
+    </div>
+
+    <div class="tabBar">
+      <button class="tabBtn active" id="tabRuntimeBtn">Utilization Report</button>
+      <button class="tabBtn" id="tabCapacityBtn">Capacity Report</button>
+      <button class="tabBtn" id="tabErrorBtn">Error Report</button>
+      <button class="tabBtn" id="tabOeeBtn">Line OEE</button>
+    </div>
+
+    <div id="runtimeView" style="margin-top:14px;">
+      <div class="stopSummary" id="stopSummary">
+        <div>
+          <div class="stopSummaryLabel">Total Stop Across All Machines</div>
+          <div class="stopSummaryValue" id="stopSummaryPct">—%</div>
+        </div>
+        <div class="stopSummaryDetail">
+          <div>Accumulated stop: <b id="stopSummaryTime">—</b></div>
+          <div>Total working time: <b id="stopSummaryDenominator">—</b></div>
+          <div id="stopSummaryMode">—</div>
+          <div id="overviewWindow">Window: —</div>
+        </div>
+      </div>
+      <div class="grid" id="machinesGrid"></div>
+    </div>
+
+    <div id="capacityView" style="margin-top:14px; display:none;">
+      <section class="panel" aria-labelledby="capacityGapTimelineTitle">
+        <h3 id="capacityGapTimelineTitle" style="margin:0;">Gap timelines</h3>
+        <p class="subtitle" style="margin:6px 0;">Top · Merged gap chunks. Bottom · Simultaneous gap count. Click a block to highlight related groups.</p>
+        <div class="gapTimelineChart" id="capacityGapTimeline">Waiting for gap data…</div>
+      </section>
+      <div class="capacityLayout">
+        <div class="grid" id="capacityGrid"></div>
+        <aside class="panel gapAlerts" aria-label="Long inter-cycle gap alerts">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"><h3 style="margin:0;">Long-gap alert ranking</h3><div><select id="gapReportFormat" aria-label="Gap report format"><option value="html">HTML</option><option value="csv" selected>CSV</option></select> <button type="button" id="exportGapReport">Export Gap Report</button></div></div>
+          <div class="subtitle">Across instrumented machines · timestamp = next cycle start (gap end)</div>
+          <div class="gapAlertControls">
+            <label>Alert threshold <select id="gapAlertThreshold"><option value="iqr">Per machine: Q3 + 1.5×IQR</option><option value="60">Over 60 s</option><option value="120">Over 120 s</option><option value="300">Over 300 s</option><option value="0">All gaps</option></select></label>
+            <label>Group within <select id="gapAlertWindow"><option value="60">1 minute</option><option value="300" selected>5 minutes</option><option value="600">10 minutes</option></select></label>
+          </div>
+          <div id="gapAlertList" aria-live="polite">Waiting for gap data…</div>
+        </aside>
+      </div>
+      <p class="subtitle" style="margin-top:14px;line-height:1.6;">
+        Cobot cycle time runs from scan to discharge. HS vision cycle time runs from DnMark1 capture to successful DnCheck1 recognition, with two vision cycles per board.
+        Live uses up to 50 recent completed cycles; historical uses all in-range cycles.
+        Idle may be starvation or blocking, so rankings are diagnostic candidates, not confirmed bottlenecks.
+        Observed running rate is a runtime-counter proxy for screws and is not equivalent to CT capacity.
+      </p>
+      <div class="panel capacitySummary" id="capacitySummary">Analyzing machine constraints…</div>
+    </div>
+
+    <div id="errorView" style="margin-top:14px; display:none;">
+      <div class="grid" id="errorGrid"></div>
+    </div>
+
+    <div id="oeeView" style="margin-top:14px; display:none;">
+      <div class="panel">
+        <div class="sectionTitle">Line OEE Report</div>
+        <div class="oeeControls">
+          <div class="oeeField">
+            <label for="oeeStartDate">Start Date</label>
+            <input id="oeeStartDate" type="date" class="ctrlInput" />
+          </div>
+          <div class="oeeField">
+            <label for="oeeEndDate">End Date</label>
+            <input id="oeeEndDate" type="date" class="ctrlInput" />
+          </div>
+          <div class="oeeField">
+            <label for="oeeGranularity">Granularity</label>
+            <select id="oeeGranularity" class="ctrlInput">
+              <option value="shift_day" selected>By Shift, Aggregated Daily</option>
+              <option value="shift_week">By Shift, Aggregated Weekly</option>
+              <option value="day">By Day</option>
+              <option value="week">By Week</option>
+              <option value="month">By Month</option>
+            </select>
+          </div>
+          <button class="btn" id="calculateOeeBtn" type="button">Calculate OEE</button>
+        </div>
+        <div id="oeeStatus" class="oeeStatus" aria-live="polite"></div>
+        <div id="oeeVisuals" hidden>
+          <div id="oeeSummaryCards" class="oeeCards"></div>
+          <section class="oeeTrendPanel">
+            <div class="oeeTrendHead"><div><div class="sectionTitle" id="oeeTrendTitle">Line OEE Trend</div><div class="subtitle" id="oeeTrendSubtitle"></div></div>
+              <div class="pillBar" id="oeeMetricBar" aria-label="Trend metric">
+                <button class="pillBtn active" data-metric="oee_pct" aria-pressed="true">OEE</button>
+                <button class="pillBtn" data-metric="availability_pct" aria-pressed="false">Availability</button>
+                <button class="pillBtn" data-metric="performance_pct" aria-pressed="false">Performance</button>
+                <button class="pillBtn" data-metric="quality_pct" aria-pressed="false">Quality</button>
+              </div>
+            </div>
+            <div id="oeeLegend" class="oeeLegend"></div>
+            <div id="oeeChartScroll" class="oeeChartScroll"><div id="oeeChart" class="oeeChart"></div></div>
+            <div id="oeeInspect" class="oeeInspect" aria-live="polite"></div>
+            <div class="subtitle">Hover to inspect · Click a point or period to highlight table rows · Missing or uncovered periods are gaps.</div>
+          </section>
+          <div class="sectionTitle" style="margin-top:16px;">OEE Detailed Breakdown</div>
+        </div>
+        <div id="oeeTableWrap" class="oeeTableWrap" style="display:none;">
+          <table class="oeeTable">
+            <thead>
+              <tr>
+                <th>Period</th>
+                <th>Run</th>
+                <th>Idle</th>
+                <th>Stop</th>
+                <th>Unknown</th>
+                <th>Adjusted Total</th>
+                <th>Coverage</th>
+                <th>Pass</th>
+                <th>Fail</th>
+                <th>Total Yield</th>
+                <th>Ideal Yield</th>
+                <th>Availability</th>
+                <th>Performance</th>
+                <th>Quality</th>
+                <th>OEE</th>
+              </tr>
+            </thead>
+            <tbody id="oeeTableBody"></tbody>
+          </table>
+        </div>
+        <details class="oeeMethod">
+        <summary>Line OEE Calculation Methodology</summary>
+        <div class="subtitle" style="margin-bottom:14px;">
+          <p>Line OEE uses Screw 2 as the bottleneck and takes RUN, IDLE, and STOP time from its runtime logs. A board counts as completed once the same serial number has a discharge record from each of the three cobots.</p>
+          <ul>
+            <li><strong>Availability</strong> = Screw 2 RUN time ÷ planned production time. Planned production time is the selected period minus one hour per completed shift when Screw 2 has enough IDLE time to cover the full deduction.</li>
+            <li><strong>Performance</strong> = completed boards ÷ ideal board count. The ideal board count is Screw 2 RUN hours × 35 boards per RUN hour.</li>
+            <li><strong>Quality</strong> = passing boards ÷ completed boards. A completed board fails if any of the three cobots reports NG.</li>
+          </ul>
+          <p><strong>Line OEE</strong> = Availability × Performance × Quality, displayed as a percentage.</p>
+        </div>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <!-- DETAIL MODAL -->
+  <div class="modalOverlay" id="modalOverlay">
+    <div class="modal">
+      <div class="modalHeader">
+        <div>
+          <div class="modalTitle" id="detailTitle">—</div>
+          <div class="subtitle" id="detailWindowText">—</div>
+        </div>
+        <div class="controls">
+          <label class="subtitle" style="display:flex; gap:8px; align-items:center;">
+            Date:
+            <input id="datePick" type="date" class="ctrlInput" />
+          </label>
+
+          <!-- Live toggle (only shown when NO date is selected) -->
+          <div class="segToggle" id="modalLiveToggle">
+            <button type="button" class="segOpt active" data-mode="today">Live (Today)</button>
+            <button type="button" class="segOpt" data-mode="shift">Live (Current Shift)</button>
+            <div class="segCover" aria-hidden="true"></div>
+          </div>
+
+          <!-- Inquiry controls (only shown when a date IS selected) -->
+          <div id="modalInquiryControls" style="display:none;">
+            <div class="pillBar" id="modalInquiryBar">
+              <button type="button" class="pillBtn" data-qmode="shift">By Shift</button>
+              <button type="button" class="pillBtn active" data-qmode="day">Whole Day</button>
+              <button type="button" class="pillBtn" data-qmode="production" title="7:00 a.m. to 7:00 a.m. the next day">By Production Day</button>
+              <button type="button" class="pillBtn" data-qmode="week">The Week</button>
+              <button type="button" class="pillBtn" data-qmode="month">The Month</button>
+            </div>
+
+            <div class="pillBar" id="modalShiftBar" style="display:none; margin-top:8px;">
+              <button type="button" class="pillBtn" data-shift="s3">3rd Shift (12am–7am)</button>
+              <button type="button" class="pillBtn active" data-shift="s1">1st Shift (7am–3:30pm)</button>
+              <button type="button" class="pillBtn" data-shift="s2">2nd Shift (3:30pm–12am)</button>
+            </div>
+          </div>
+
+          <button class="btn" id="goLiveModalBtn" style="display:none;">Go back to Live</button>
+
+          <button id="closeBtn" class="btn closeBtn">Close</button>
+        </div>
+      </div>
+
+      <div class="modalBody">
+        <div class="detailGrid">
+          <div class="panel">
+            <div class="sectionTitle">Hour-by-Hour Utilization</div>
+
+            <div class="hourlyChart">
+              <div class="hourlyYAxis">
+                <span>60m</span>
+                <span>45m</span>
+                <span>30m</span>
+                <span>15m</span>
+                <span>0</span>
+              </div>
+
+              <div class="hourlyRight">
+                <div class="hourlyPlot" id="detailHourlyPlot"></div>
+                <div class="hourlyXAxis" id="detailHourlyX"></div>
+              </div>
+            </div>
+
+            <div style="height:14px;"></div>
+
+            <div class="sectionTitle">Range Performance</div>
+            <div class="subtitle" id="weekRangeText">—</div>
+
+            <div class="weekChart">
+              <div class="plotArea" id="weekRow"></div>
+            </div>
+
+            <div class="legend">
+              <span><span class="dot run"></span> Run</span>
+              <span><span class="dot idle"></span> Idle</span>
+              <span><span class="dot stop"></span> Stop</span>
+            </div>
+          </div>
+
+          <div class="kpis">
+            <div class="kpiBox" id="kpiStateBox">
+              <div class="kpiLabel">Current State</div>
+              <div class="kpiValue" id="kpiState">—</div>
+            </div>
+
+            <div class="kpiBox" id="kpiYieldBox">
+              <div class="kpiLabel">Yield (Pass / Total)</div>
+              <div class="kpiValue" id="kpiYield">— / —</div>
+              <div class="kpiSmall" id="kpiYieldSmall">—</div>
+            </div>
+
+            <div class="kpiBox">
+              <div class="kpiLabel">Availability (Run + Idle / Total Time)</div>
+              <div class="kpiValue" id="kpiRunRate">—%</div>
+              <div class="kpiSmall" id="kpiRunRateSmall">—</div>
+            </div>
+
+            <div class="kpiBox">
+              <div class="kpiLabel">Utilization Donut</div>
+              <div class="pieWrap" id="detailUtilPie"></div>
+              <div class="kpiSmall" id="detailUtilText">—</div>
+            </div>
+
+            <div class="kpiBox">
+              <div class="kpiLabel">Top Window Totals</div>
+              <div class="kpiSmall"><span style="color:var(--run);font-weight:800;">●</span> Run: <b id="kpiRun">—</b></div>
+              <div class="kpiSmall"><span style="color:var(--idle);font-weight:800;">●</span> Idle: <b id="kpiIdle">—</b></div>
+              <div class="kpiSmall"><span style="color:var(--stop);font-weight:800;">●</span> Stop: <b id="kpiStop">—</b></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtitle" style="margin-top:12px;">
+          Behavior: no date → top = last 24h (frontend clips to Live Today or Current Shift), week = last 7 days ending today.
+          Date selected → top = that day, week = 7 days ending on that day.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ERROR DETAIL OVERLAY (unchanged) -->
+  <div class="modalOverlay" id="errorOverlay" style="display:none;">
+    <div class="modal" id="errorDetailModal">
+      <div class="modalHeader">
+        <div>
+          <div class="modalTitle" id="errTitle">Error Detail</div>
+          <div class="subtitle" id="errWindow">—</div>
+        </div>
+        <button class="btn closeBtn" onclick="closeErrorDetail()">Close</button>
+      </div>
+
+      <div class="modalBody">
+        <div class="timelineWrap">
+          <div class="timeline24" id="errorTimeline"></div>
+          <div class="timelineAxis">
+            <span>0h</span><span>6h</span><span>12h</span><span>18h</span><span>24h</span>
+          </div>
+        </div>
+
+        <table class="errorTable">
+          <thead>
+            <tr>
+              <th>Error Type</th>
+              <th>
+                <span class="thSort">
+                  Count
+                  <button class="sortBtn" id="sortCountBtn" type="button" title="Sort by Count">
+                    <span class="arrow" id="sortCountArrow">↕</span>
+                  </button>
+                </span>
+              </th>
+              <th>
+                <span class="thSort">
+                  Total Time
+                  <button class="sortBtn" id="sortTimeBtn" type="button" title="Sort by Total Time">
+                    <span class="arrow" id="sortTimeArrow">↕</span>
+                  </button>
+                </span>
+              </th>
+            </tr>
+          </thead>
+          <tbody id="errorTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+    <!-- DOWNLOAD / EXPORT MODAL -->
+  <div class="modalOverlay" id="exportOverlay" style="display:none;">
+    <div class="modal" style="max-width:900px;">
+      <div class="modalHeader">
+        <div>
+          <div class="modalTitle">Download Data &amp; Reports</div>
+          <div class="subtitle">Choose one date range and aggregate the results by day, week, or month.</div>
+        </div>
+        <button class="btn closeBtn" id="closeExportBtn">Close</button>
+      </div>
+
+      <div class="modalBody">
+        <div class="exportGrid">
+          <div class="exportBox">
+            <div class="sectionTitle">Report Type</div>
+
+            <div class="pillBar" id="exportModeBar">
+              <button type="button" class="pillBtn active" data-export-mode="day">By Day</button>
+              <button type="button" class="pillBtn" data-export-mode="week">By Week</button>
+              <button type="button" class="pillBtn" data-export-mode="month">By Month</button>
+            </div>
+
+            <div id="exportRangeControls" style="margin-top:12px;">
+              <label class="subtitle" style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
+                Start Date:
+                <input id="exportStartDate" type="date" class="ctrlInput" />
+              </label>
+
+              <label class="subtitle" style="display:flex; gap:8px; align-items:center;">
+                End Date:
+                <input id="exportEndDate" type="date" class="ctrlInput" />
+              </label>
+              <div class="helperText" id="exportRangeHelper">CSV rows are grouped by calendar day.</div>
+              <div class="exportActions">
+                <button class="btn primary" id="downloadHtmlReportBtn" type="button" style="margin-top:14px;">
+                  Download Interactive HTML
+                </button>
+                <button class="btn" id="downloadCsvBtn">Download CSV</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="exportBox">
+            <div class="sectionTitle">Machines</div>
+
+            <label class="checkRow" style="margin-top:6px;">
+              <input type="checkbox" id="exportAllMachines" checked />
+              <span>All Machines</span>
+            </label>
+
+            <div class="checkGrid" id="exportMachineChecks">
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="demo_machine" checked /> <span>Demo Machine</span></label>
+            </div>
+
+            <div class="helperText">
+              CSV output contains three rows per machine and time bucket: 3rd Shift (12am–7am),
+              1st Shift (7am–3:30pm), and 2nd Shift (3:30pm–12am).
+            </div>
+          </div>
+
+          <div class="exportBox">
+            <div class="sectionTitle">Send File to Stations</div>
+
+            <input id="stationUploadFile" type="file" class="ctrlInput">
+
+            <button class="btn" id="uploadToStationsBtn" type="button">
+              Upload to Selected Stations
+            </button>
+
+            <div class="helperText" id="stationUploadStatus" aria-live="polite"></div>
+          </div>
+
+          <div class="exportBox">
+            <div class="sectionTitle">Download Station Data</div>
+            <div class="helperText" style="margin-bottom:10px;">
+              Zip each selected station's export folder and download all station archives together.
+            </div>
+            <button class="btn" id="downloadStationDataBtn" type="button">
+              Download Selected Stations
+            </button>
+            <div class="helperText" id="stationDownloadStatus" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="helperText exportStatus" id="exportStatus" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Classic scripts share the dashboard state; keep this load order. -->
+  <script src="/static/dashboard/js/config.js"></script>
+  <script src="/static/dashboard/js/exports.js"></script>
+  <script src="/static/dashboard/js/operational-report.js"></script>
+  <script src="/static/dashboard/js/date-and-window-utils.js"></script>
+  <script src="/static/dashboard/js/inquiry-controls.js"></script>
+  <script src="/static/dashboard/js/runtime-data.js"></script>
+  <script src="/static/dashboard/js/runtime-overview.js"></script>
+  <script src="/static/dashboard/js/runtime-detail.js"></script>
+  <script src="/static/dashboard/js/error-data.js"></script>
+  <script src="/static/dashboard/js/error-view.js"></script>
+  <script src="/static/dashboard/js/oee.js"></script>
+  <script src="/static/dashboard/js/capacity-data.js"></script>
+  <script src="/static/dashboard/js/gap-alerts.js"></script>
+  <script src="/static/dashboard/js/capacity-view.js"></script>
+  <script src="/static/dashboard/js/tabs.js"></script>
+  <script src="/static/dashboard/js/controls.js"></script>
+  <script src="/static/dashboard/js/export-controls.js"></script>
+  <script src="/static/dashboard/js/bootstrap.js"></script>
+</body>
+</html>
