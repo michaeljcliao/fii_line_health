@@ -1,0 +1,20 @@
+services:
+
+  dashboard:
+    build: ./dashboard_app_folder
+    ports:
+      - "5001:5001"
+    environment:
+      DASHBOARD_CONFIG: /app/demo_config.json
+    depends_on:
+      - demo-agent
+
+  demo-agent:
+    build: ./dashboard_app_folder
+    command:
+      - gunicorn
+      - --bind
+      - "0.0.0.0:7001"
+      - demo_agent:app
+    expose:
+      - "7001"

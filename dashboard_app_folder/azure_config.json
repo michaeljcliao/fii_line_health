@@ -1,0 +1,30 @@
+{
+  "dashboard_host": "0.0.0.0",
+  "dashboard_port": "5001",
+  "machines": {
+    "demo_machine": {
+      "machine_name": "Demo Machine",
+      "base_url": "http://demo-agent",
+      "file_base_url": "http://demo-agent",
+      "supports_refresh": false
+    }
+  },
+  "file_only_stations": {},
+  "bottleneck_machine_id": "demo_machine",
+  "yield_machine_ids": [
+    "demo_machine"
+  ],
+  "line_state_ids": [
+    "demo_machine"
+  ],
+  "cycle_time_ids": [
+    "demo_machine"
+  ],
+  "ideal_boards_per_run_hour": 48,
+  "shift_boundaries": [
+    "00:00",
+    "08:00",
+    "16:00"
+  ],
+  "shift_deduction_seconds": 1800
+}

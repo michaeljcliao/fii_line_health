@@ -1232,13 +1232,7 @@
             </label>
 
             <div class="checkGrid" id="exportMachineChecks">
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="screw1" checked /> <span>Line 3 Screw Machine 1</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="screw2" checked /> <span>Line 3 Screw Machine 2</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="hs" checked /> <span>Line 3 HS Placement</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="cobot1" checked /> <span>Line 3 Cobot 1</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="cobot2" checked /> <span>Line 3 Cobot 2</span></label>
-              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="cobot3" checked /> <span>Line 3 Cobot 3</span></label>
-              <label class="checkRow"><input type="checkbox" class="fileOnlyStationChk" value="repair1" checked /> <span>Line 3 Repair Station 1 (files only)</span></label>
+              <label class="checkRow"><input type="checkbox" class="exportMachineChk" value="demo_machine" checked /> <span>Demo Machine</span></label>
             </div>
 
             <div class="helperText">
@@ -1279,17 +1273,10 @@
 <script>
   // ---- Machines shown on the main page
   const MACHINES = [
-    { id: "screw1", label: "Line 3 Screw Machine 1", needsRefresh: false },
-    { id: "screw2", label: "Line 3 Screw Machine 2", needsRefresh: false },
-    { id: "hs", label: "Line 3 HS Placement", needsRefresh: false },
-    { id: "cobot1", label: "Line 3 Cobot 1",         needsRefresh: false  },
-    { id: "cobot2", label: "Line 3 Cobot 2",         needsRefresh: false  },
-    { id: "cobot3", label: "Line 3 Cobot 3",         needsRefresh: false  },
+    { id: "demo_machine", label: "Demo Machine", needsRefresh: false },
   ];
 
-  const FILE_ONLY_STATIONS = [
-    { id: "repair1", label: "Line 3 Repair Station 1 (files only)" },
-  ];
+  const FILE_ONLY_STATIONS = [];
 
   function getMachineMeta(machineId){
     return MACHINES.find(m => m.id === machineId) || { id: machineId, needsRefresh: false };

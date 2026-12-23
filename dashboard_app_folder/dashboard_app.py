@@ -4,6 +4,7 @@ from flask import Flask
 from werkzeug.exceptions import NotFound
 
 from routes import exports, machines, oee
+from config import DASHBOARD_HOST, DASHBOARD_PORT
 
 def create_app():
     app = Flask(__name__, 
@@ -29,7 +30,7 @@ app = create_app()
 
 if __name__ == "__main__":
     app.run(
-        host=os.environ.get("DASHBOARD_HOST", "0.0.0.0"),
-        port=int(os.environ.get("DASHBOARD_PORT", "5000")),
+        host=DASHBOARD_HOST,
+        port=DASHBOARD_PORT,
         debug=False,
     )
