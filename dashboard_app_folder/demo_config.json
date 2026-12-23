@@ -1,4 +1,6 @@
 {
+  "dashboard_host": "0.0.0.0",
+  "dashboard_port": "5001",
   "machines": {
     "demo_machine": {
       "machine_name": "Demo Machine",

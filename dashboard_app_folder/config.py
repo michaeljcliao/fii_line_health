@@ -10,6 +10,9 @@ config_path = Path(os.environ.get("DASHBOARD_CONFIG",
 with config_path.open(encoding="utf-8") as stream:
     settings = json.load(stream)
 
+DASHBOARD_HOST = settings.get("dashboard_host", "0.0.0.0")
+DASHBOARD_PORT = settings.get("dashboard_port", "5000")
+
 MACHINES = settings["machines"]
 FILE_STATIONS = {**MACHINES, **settings["file_only_stations"]}
 OEE_LINES = settings["oee_lines"]
